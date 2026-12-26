@@ -54,7 +54,7 @@ jobs:
       - name: Install Android SDK Platform
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          "$SDKMANAGER" "platforms;android-37" "platform-tools"
+          "$SDKMANAGER" "platforms;android-36" "platform-tools"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
