@@ -417,7 +417,9 @@ class GrahaRepository(
 
     suspend fun addCourtBlock(courtCode: String, startMillis: Long, endMillis: Long, reason: String): DomainResult<CourtBlockEntity> {
         val cleanReason = BusinessRules.sanitizePlainText(reason)
-        if (cleanReason.isBlank()) return DomainResult.Error("VALIDATION", "Alasan maintenance wajib diisi.")
+        if (courtCode !in GrahaConstants.COURT_CODES || startMillis < BusinessRules.startOfWibDay(System.currentTimeMillis()) || startMillis != BusinessRules.startOfWibDay(startMillis) || endMillis != BusinessRules.startOfWibDay(endMillis)) return DomainResult.Error("VALIDATION", "Rentang tanggal atau lapangan tidak valid.")
+        if (cleanReason.isBlank()) return DomainResult.Error("VALIDATION", "Alasan penonaktifan wajib diisi.")
+        expireDuePendingBookings()
         if (endMillis <= startMillis) return DomainResult.Error("VALIDATION", "Jam selesai harus lebih besar dari jam mulai.")
         findCourtConflictMessage(courtCode, startMillis, endMillis)?.let { conflictMsg ->
             return DomainResult.Error("SLOT_CONFLICT", conflictMsg)

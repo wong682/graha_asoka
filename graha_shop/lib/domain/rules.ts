@@ -206,7 +206,7 @@ export function getCourtOccupancyAtHour(
   blocks: MaintenanceBlock[]
 ): CourtOccupancy {
   const hasBlock = blocks.some(
-    (b) => b.court_id === courtId && b.date_wib === dateWib && hour >= b.start_hour && hour < b.end_hour
+    (b) => b.court_id === courtId && blockOverlaps(b, dateWib, hour, hour + 1)
   );
   if (hasBlock) return 'MAINTENANCE';
 
@@ -335,4 +335,9 @@ export function generatePublicOrderId(courtId: string): string {
   const timePart = String(Date.now()).slice(-7);
   const randPart = String(Math.floor(10000 + Math.random() * 90000));
   return `[${cleanCourt}]${timePart}${randPart}`;
+}
+
+export function blockOverlaps(block: MaintenanceBlock, dateWib: string, startHour: number, endHour: number): boolean {
+  return Date.parse(block.start_at) < Date.parse(wibDateHourToIsoUtc(dateWib, endHour)) &&
+    Date.parse(block.end_at) > Date.parse(wibDateHourToIsoUtc(dateWib, startHour));
 }

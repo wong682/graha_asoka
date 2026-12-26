@@ -98,8 +98,8 @@ fun BookingScreen(
     ) -> Unit,
     onAddBlock: (
         court: String,
-        startHour: Int,
-        duration: Int,
+        startDay: Long,
+        endDay: Long,
         reason: String,
         onResult: (DomainResult<com.example.core.data.CourtBlockEntity>) -> Unit
     ) -> Unit,
@@ -128,8 +128,8 @@ fun BookingScreen(
         state.selectedScheduleDayOffset * GrahaConstants.ONE_DAY_MS
     val selectedDayEnd = selectedDayStart + GrahaConstants.ONE_DAY_MS
 
-    val dayBookings = state.bookings.filter { it.startAtMillis in selectedDayStart until selectedDayEnd }
-    val dayBlocks = state.blocks.filter { it.startAtMillis in selectedDayStart until selectedDayEnd }
+    val dayBookings = state.bookings.filter { it.active && it.startAtMillis < selectedDayEnd && it.endAtMillis > selectedDayStart }
+    val dayBlocks = state.blocks.filter { it.active && it.startAtMillis < selectedDayEnd && it.endAtMillis > selectedDayStart }
 
     val filteredBookings = dayBookings.filter { b ->
         when (statusFilter) {
@@ -175,7 +175,7 @@ fun BookingScreen(
                         )
                     }
                     IconButton(onClick = { showBlockDialog = true }, modifier = Modifier.testTag("block_court_button")) {
-                        Icon(Icons.Outlined.Block, contentDescription = "Block maintenance")
+                        Icon(Icons.Outlined.Block, contentDescription = "Nonaktifkan lapangan")
                     }
                     IconButton(onClick = onRefresh) {
                         Icon(Icons.Outlined.Refresh, contentDescription = "Refresh jadwal")
@@ -257,15 +257,15 @@ fun BookingScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    StatusPill("Maintenance • Lap ${blk.courtCode}", StatusRedBg, StatusRedText)
+                                    StatusPill("Nonaktif • Lap ${blk.courtCode}", StatusRedBg, StatusRedText)
                                     Spacer(Modifier.height(4.dp))
                                     Text(
-                                        "${Formatters.wibTimeRange(blk.startAtMillis, blk.endAtMillis)} — ${blk.reason}",
+                                        "${BusinessRules.formatEventDateRangeWib(blk.startAtMillis, blk.endAtMillis)} — ${blk.reason}",
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 }
                                 IconButton(onClick = { onRemoveBlock(blk.id) }) {
-                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Hapus block", tint = StatusRedText)
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Aktifkan kembali lapangan", tint = StatusRedText)
                                 }
                             }
                         }
@@ -363,10 +363,7 @@ fun BookingScreen(
     }
     if (showBlockDialog) {
         BlockCourtDialog(
-            settings = state.businessSettings,
             selectedDayStartMillis = selectedDayStart,
-            existingBookings = state.bookings,
-            existingBlocks = state.blocks,
             onDismiss = { showBlockDialog = false },
             onSubmit = onAddBlock
         )

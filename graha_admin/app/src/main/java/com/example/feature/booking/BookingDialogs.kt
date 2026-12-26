@@ -310,129 +310,72 @@ fun WalkInBookingDialog(
     )
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun BlockCourtDialog(
-    settings: BusinessSettingsEntity,
     selectedDayStartMillis: Long,
-    existingBookings: List<BookingEntity>,
-    existingBlocks: List<CourtBlockEntity>,
     onDismiss: () -> Unit,
-    onSubmit: (
-        courtCode: String,
-        startHour: Int,
-        durationHours: Int,
-        reason: String,
-        onResult: (DomainResult<CourtBlockEntity>) -> Unit
-    ) -> Unit
+    onSubmit: (String, Long, Long, String, (DomainResult<CourtBlockEntity>) -> Unit) -> Unit
 ) {
-    var courtCode by remember { mutableStateOf("01") }
-    var startHour by remember { mutableIntStateOf(settings.openingHour.coerceAtLeast(10)) }
-    var duration by remember { mutableIntStateOf(1) }
+    val today = BusinessRules.startOfWibDay(System.currentTimeMillis())
+    var court by remember { mutableStateOf("01") }
+    var start by remember { mutableStateOf(selectedDayStartMillis.coerceAtLeast(today)) }
+    var end by remember { mutableStateOf(start) }
+    var picker by remember { mutableIntStateOf(0) }
     var reason by remember { mutableStateOf("") }
-    var isSubmitting by remember { mutableStateOf(false) }
-    var submitError by remember { mutableStateOf<String?>(null) }
-
-    val courtIntervals = remember(courtCode, selectedDayStartMillis, existingBookings, existingBlocks) {
-        activeCourtIntervalsForDay(courtCode, selectedDayStartMillis, existingBookings, existingBlocks)
-    }
-
-    fun isBlockedHour(h: Int): Boolean {
-        val s = BusinessRules.wibMillisAt(selectedDayStartMillis, h)
-        val e = s + GrahaConstants.ONE_HOUR_MS
-        return courtIntervals.any { (a, b) -> BusinessRules.hasIntervalOverlap(a, b, s, e) }
-    }
-
-    val maxFree = BusinessRules.maxAvailableConsecutiveHours(
-        startMillis = BusinessRules.wibMillisAt(selectedDayStartMillis, startHour),
-        closingHour = settings.closingHour,
-        activeIntervals = courtIntervals
-    )
-    val safeDuration = if (maxFree >= 1) duration.coerceIn(1, maxFree) else 1
-
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
-        onDismissRequest = { if (!isSubmitting) onDismiss() },
-        title = { Text("Block Maintenance Lapangan") },
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Nonaktifkan Lapangan") },
         text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("Pilih Lapangan", style = MaterialTheme.typography.labelLarge)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    GrahaConstants.COURT_CODES.forEach { code ->
-                        FilterChip(
-                            selected = courtCode == code,
-                            onClick = { courtCode = code; submitError = null },
-                            label = { Text(code) },
-                            modifier = Modifier.height(48.dp)
-                        )
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Pilih Lapangan")
+                GrahaConstants.COURT_CODES.chunked(3).forEach { codes ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        codes.forEach { code -> FilterChip(selected = court == code, onClick = { court = code; error = null }, label = { Text(code) }, enabled = !busy) }
                     }
                 }
-                Text("Jam Mulai Maintenance (WIB)", style = MaterialTheme.typography.labelLarge)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    (settings.openingHour until settings.closingHour).forEach { h ->
-                        val busy = isBlockedHour(h)
-                        FilterChip(
-                            selected = startHour == h && !busy,
-                            onClick = { startHour = h; submitError = null },
-                            enabled = !busy,
-                            label = { Text(if (busy) String.format("%02d:00 (Terisi)", h) else String.format("%02d:00", h)) },
-                            modifier = Modifier.height(48.dp)
-                        )
-                    }
-                }
-                if (maxFree >= 1) {
-                    Text("Durasi (maks ${maxFree} jam)", style = MaterialTheme.typography.labelLarge)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        (1..maxFree.coerceAtMost(5)).forEach { d ->
-                            FilterChip(
-                                selected = safeDuration == d,
-                                onClick = { duration = d; submitError = null },
-                                label = { Text("${d}j") },
-                                modifier = Modifier.height(48.dp)
-                            )
-                        }
-                    }
-                } else {
-                    DialogErrorBanner("Jam mulai bentrok dengan booking/blok aktif.")
-                }
-                OutlinedTextField(
-                    value = reason,
-                    onValueChange = { reason = it; submitError = null },
-                    label = { Text("Alasan Maintenance (wajib)") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                DialogErrorBanner(submitError)
+                androidx.compose.material3.OutlinedButton(onClick = { picker = 1 }, enabled = !busy) { Text("Mulai: ${BusinessRules.formatWibDateFull(start)}") }
+                androidx.compose.material3.OutlinedButton(onClick = { picker = 2 }, enabled = !busy) { Text("Akhir: ${BusinessRules.formatWibDateFull(end)}") }
+                Text("${(end - start) / GrahaConstants.ONE_DAY_MS + 1} hari, seluruh jam operasional (WIB).")
+                OutlinedTextField(value = reason, onValueChange = { reason = it; error = null }, label = { Text("Alasan (wajib)") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                DialogErrorBanner(error)
             }
         },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (isSubmitting) return@Button
-                    isSubmitting = true
-                    submitError = null
-                    onSubmit(courtCode, startHour, safeDuration, reason) { res ->
-                        isSubmitting = false
-                        when (res) {
-                            is DomainResult.Success -> onDismiss()
-                            is DomainResult.Error -> submitError = res.message
-                        }
-                    }
-                },
-                enabled = !isSubmitting && reason.isNotBlank() && maxFree >= 1
-            ) { Text(if (isSubmitting) "Menyimpan..." else "Block Slot") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !isSubmitting) { Text("Batal") } }
+        confirmButton = { Button(enabled = !busy && reason.isNotBlank() && start >= today && end >= start, onClick = {
+            busy = true; error = null
+            onSubmit(court, start, end, reason) { result ->
+                busy = false
+                when (result) {
+                    is DomainResult.Success -> onDismiss()
+                    is DomainResult.Error -> error = result.message
+                }
+            }
+        }) { Text(if (busy) "Menyimpan..." else "Nonaktifkan") } },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Batal") } }
     )
+    if (picker != 0) {
+        val minimum = BusinessRules.wibDayStartToDatePickerUtc(if (picker == 1) today else start)
+        val dp = androidx.compose.material3.rememberDatePickerState(
+            initialSelectedDateMillis = BusinessRules.wibDayStartToDatePickerUtc(if (picker == 1) start else end),
+            selectableDates = object : androidx.compose.material3.SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis >= minimum
+            }
+        )
+        androidx.compose.material3.DatePickerDialog(onDismissRequest = { picker = 0 }, confirmButton = {
+            TextButton(onClick = {
+                dp.selectedDateMillis?.let { value ->
+                    val day = BusinessRules.datePickerUtcToWibDayStart(value)
+                    if (picker == 1) { start = day; end = end.coerceAtLeast(day) } else end = day
+                    error = null
+                }
+                picker = 0
+            }) { Text("Pilih") }
+        }, dismissButton = { TextButton(onClick = { picker = 0 }) { Text("Batal") } }) {
+            androidx.compose.material3.DatePicker(state = dp)
+        }
+    }
 }
 
 @Composable

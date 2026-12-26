@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   addDaysToWibDate,
+  blockOverlaps,
   getWibDateString,
   getWibHourNow,
   isBlockingReservationStatus,
@@ -33,13 +34,14 @@ export async function GET(req: NextRequest) {
     const slots: SanitizedScheduleSlot[] = [];
 
     for (const block of state.maintenance_blocks) {
-      if (block.date_wib !== requestedDate) continue;
+      const hours = Array.from({length: 24}, (_, h) => h).filter(h => blockOverlaps(block, requestedDate, h, h + 1));
+      if (!hours.length) continue;
       slots.push({
         court_id: block.court_id,
-        start_hour: block.start_hour,
-        end_hour: block.end_hour,
+        start_hour: hours[0],
+        end_hour: hours[hours.length - 1] + 1,
         status: 'MAINTENANCE',
-        label: 'Perawatan',
+        label: 'Nonaktif',
       });
     }
 

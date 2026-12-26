@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -151,6 +152,16 @@ fun ContentCmsScreen(
         BusinessRules.resolveEventLifecycle(it.isPublished, it.deletedAtMillis, it.startAtMillis, it.endAtMillis, now) == EventLifecycle.EXPIRED
     }
 
+    if (showEventForm) {
+        EventFormDialog(
+            initial = editingEvent,
+            onDismiss = { showEventForm = false },
+            onSave = { title, desc, img, startMs, endMs, pub, sort, cb ->
+                onSaveEvent(editingEvent?.id, title, desc, img, startMs, endMs, pub, sort, cb)
+            }
+        )
+        return
+    }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
@@ -294,15 +305,6 @@ fun ContentCmsScreen(
         }
     }
 
-    if (showEventForm) {
-        EventFormDialog(
-            initial = editingEvent,
-            onDismiss = { showEventForm = false },
-            onSave = { title, desc, img, startMs, endMs, pub, sort, cb ->
-                onSaveEvent(editingEvent?.id, title, desc, img, startMs, endMs, pub, sort, cb)
-            }
-        )
-    }
     if (showServiceForm) {
         ServiceFormDialog(
             initial = editingService,
@@ -553,12 +555,14 @@ private fun EventFormDialog(
         originalStartDayWibMillis = initial?.startAtMillis
     )
 
-    AlertDialog(
-        onDismissRequest = { if (!isSubmitting) onDismiss() },
-        title = { Text(if (initial == null) "Tambah Event" else "Edit Event") },
-        text = {
+    androidx.activity.compose.BackHandler(enabled = true) { if (!isSubmitting) onDismiss() }
+    Column(Modifier.fillMaxSize().imePadding()) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onDismiss, enabled = !isSubmitting) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Batal") }
+            Text(if (initial == null) "Tambah Event" else "Edit Event", style = MaterialTheme.typography.titleLarge)
+        }
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedTextField(
@@ -573,7 +577,8 @@ private fun EventFormDialog(
                     onValueChange = { desc = it; submitError = null },
                     label = { Text("Deskripsi") },
                     modifier = Modifier.fillMaxWidth(),
-                    minLines = 2
+                    minLines = 3,
+                    maxLines = 6
                 )
                 Text("Jadwal Tayang Event (WIB)", style = MaterialTheme.typography.labelLarge)
                 OutlinedButton(
@@ -628,8 +633,8 @@ private fun EventFormDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
+        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onDismiss, enabled = !isSubmitting) { Text("Batal") }
             Button(
                 onClick = {
                     if (isSubmitting) return@Button
@@ -650,9 +655,8 @@ private fun EventFormDialog(
                 },
                 enabled = !isSubmitting && title.isNotBlank() && rangeValidationError == null
             ) { Text(if (isSubmitting) "Menyimpan..." else "Simpan") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !isSubmitting) { Text("Batal") } }
-    )
+        }
+    }
 
     if (showStartPicker) {
         val todayPickerUtc = remember { BusinessRules.wibDayStartToDatePickerUtc(todayWibStart) }

@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   addDaysToWibDate,
+  blockOverlaps,
   calculateBookingTotal,
   generatePublicBookingRef,
   getCancelEligibility,
@@ -95,8 +96,7 @@ export async function POST(req: NextRequest) {
     const blockConflict = state.maintenance_blocks.find(
       (b) =>
         b.court_id === court_id &&
-        b.date_wib === date_wib &&
-        rangesOverlap(start_hour, endHour, b.start_hour, b.end_hour)
+        blockOverlaps(b, date_wib, start_hour, endHour)
     );
     if (blockConflict) {
       return {

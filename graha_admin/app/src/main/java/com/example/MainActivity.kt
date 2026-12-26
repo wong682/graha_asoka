@@ -17,7 +17,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             GrahaAdminTheme {
-                GrahaAdminRoot(viewModel = viewModel)
+                OnlineGate { GrahaAdminRoot(viewModel = viewModel) }
             }
         }
     }

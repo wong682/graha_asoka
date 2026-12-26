@@ -448,21 +448,12 @@ class GrahaAdminViewModel(
         }
     }
 
-    fun addBlock(
-        courtCode: String,
-        startHour: Int,
-        durationHours: Int,
-        reason: String,
-        onResult: (DomainResult<CourtBlockEntity>) -> Unit = {}
-    ) {
+    fun addBlock(courtCode: String, startDay: Long, endDay: Long, reason: String,
+        onResult: (DomainResult<CourtBlockEntity>) -> Unit = {}) {
         viewModelScope.launch {
-            val day = BusinessRules.startOfWibDay(System.currentTimeMillis()) +
-                _scheduleDayOffset.value * GrahaConstants.ONE_DAY_MS
-            val s = BusinessRules.wibMillisAt(day, startHour)
-            val e = s + durationHours * GrahaConstants.ONE_HOUR_MS
-            val res = repository.addCourtBlock(courtCode, s, e, reason)
+            val res = repository.addCourtBlock(courtCode, startDay, BusinessRules.wibEndDateToExclusiveUtc(endDay), reason)
             when (res) {
-                is DomainResult.Success -> emitMessage("Maintenance Lapangan $courtCode dijadwalkan.")
+                is DomainResult.Success -> emitMessage("Penonaktifan Lapangan $courtCode dijadwalkan.")
                 is DomainResult.Error -> emitMessage(res.message)
             }
             onResult(res)
