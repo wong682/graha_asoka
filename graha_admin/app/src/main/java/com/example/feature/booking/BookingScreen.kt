@@ -128,8 +128,17 @@ fun BookingScreen(
         state.selectedScheduleDayOffset * GrahaConstants.ONE_DAY_MS
     val selectedDayEnd = selectedDayStart + GrahaConstants.ONE_DAY_MS
 
-    val dayBookings = state.bookings.filter { it.active && it.startAtMillis < selectedDayEnd && it.endAtMillis > selectedDayStart }
-    val dayBlocks = state.blocks.filter { it.active && it.startAtMillis < selectedDayEnd && it.endAtMillis > selectedDayStart }
+   
+    val dayBookings = state.bookings.filter {
+        it.startAtMillis in selectedDayStart until selectedDayEnd
+    }
+
+    val dayBlocks = state.blocks.filter {
+        it.active &&
+        it.startAtMillis < selectedDayEnd &&
+        it.endAtMillis > selectedDayStart
+    }
+
 
     val filteredBookings = dayBookings.filter { b ->
         when (statusFilter) {
