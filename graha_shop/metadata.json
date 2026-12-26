@@ -1,0 +1,6 @@
+{
+  "name": "Graha Shop — GOR Badminton Graha Asoka",
+  "description": "Booking lapangan badminton online tanpa akun, katalog kantin & perlengkapan, serta informasi event dan layanan di GOR Badminton Graha Asoka Sokosari. Bayar langsung di GOR.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

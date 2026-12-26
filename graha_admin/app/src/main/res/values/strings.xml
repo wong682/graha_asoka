@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">Graha Admin</string>
+    <string name="brand_subtitle">GOR Badminton Graha Asoka Sokosari</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_booking">Booking</string>
+    <string name="nav_order">Order</string>
+    <string name="nav_nota">Nota</string>
+    <string name="nav_more">Lainnya</string>
+    <string name="banner_preview_mode">Mode Simulasi Lokal — Data dummy terpisah, bukan produksi</string>
+    <string name="notif_channel_order_name">Order Lapangan Baru</string>
+    <string name="notif_channel_order_desc">Notifikasi dengan bunyi ding khusus untuk order makanan/minuman/perlengkapan baru</string>
+    <string name="notif_channel_booking_name">Aktivitas Booking</string>
+    <string name="notif_channel_booking_desc">Notifikasi biasa untuk pengajuan, pembatalan, atau perubahan jadwal booking</string>
+    <string name="action_retry">Coba Lagi</string>
+    <string name="action_save">Simpan</string>
+    <string name="action_cancel">Batal</string>
+    <string name="action_confirm">Konfirmasi</string>
+    <string name="action_delete">Hapus</string>
+    <string name="action_close">Tutup</string>
+</resources>
+

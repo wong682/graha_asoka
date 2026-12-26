@@ -1,0 +1,7 @@
+# KNOWN_ISSUES & INTEGRATION GATES
+
+1. **Keterbatasan Verifikasi WhatsApp (MVP)**: Validasi format berbasis `libphonenumber-js` memastikan struktur nomor seluler Indonesia valid, namun **tidak** membuktikan nomor tersebut aktif, terdaftar di WhatsApp, atau dimiliki pengirim (sesuai batas v3.2 tanpa OTP / WhatsApp Business API).
+2. **Shared Backend Supabase Belum Terhubung**: Saat ini runtime pratinjau masih memakai atomic JSON store lokal (`.data/graha-db.json`). Cutover ke Supabase PostgreSQL (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) diperlukan sebelum produksi agar sinkron dengan aplikasi Android Graha Admin.
+3. **Operasional Admin Berpindah ke Graha Admin APK**: Karena seluruh fitur admin telah dihapus dari Graha Shop, aksi approval booking, mulai/akhiri sesi, pembaruan stok produk, CRUD Event/Layanan, dan penerbitan token pemulihan hanya dijalankan melalui aplikasi Graha Admin atau langsung pada shared backend Supabase.
+4. **Alamat Lengkap & Media Asli**: `venue_address` default masih bertuliskan `"Sokosari, Indonesia (alamat lengkap dapat diubah admin)"` hingga diperbarui melalui `website_settings` di Supabase/Graha Admin.
+5. **Audit Dependency Template**: `postcss` bawaan template starter menampilkan advisory moderate/high di `bun audit`; tidak diubah sepihak untuk menghindari regresi build Tailwind v4/Next 15. `zod` dan `libphonenumber-js` bersih dari advisory.

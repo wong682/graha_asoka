@@ -1,0 +1,6 @@
+{
+  "name": "Graha Admin",
+  "description": "Aplikasi operasional internal GOR Badminton Graha Asoka Sokosari (v3.2 On-Site Payment MVP): jadwal 6 lapangan, booking & sesi, order lapangan, katalog, nota, pengeluaran, analitik PDF A4, dan kelola konten website.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
