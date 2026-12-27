@@ -1,7 +1,9 @@
 <resources>
     <style name="Theme.MyApplication" parent="android:Theme.DeviceDefault.NoActionBar">
-        <item name="android:windowSplashScreenBackground">#365744</item>
+        <item name="android:windowSplashScreenBackground">#F5F7F8</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
-        <item name="android:windowBackground">@drawable/graha_splash</item>
+        <item name="android:windowBackground">#F5F7F8</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 </resources>

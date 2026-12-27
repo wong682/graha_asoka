@@ -22,6 +22,8 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.RestaurantMenu
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -47,6 +49,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -101,6 +107,13 @@ private val bottomTabs = listOf(
 @Composable
 fun GrahaAdminRoot(viewModel: GrahaAdminViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val problem by viewModel.liveProblem.collectAsStateWithLifecycle()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(state.session.isSignedIn, lifecycle) {
+        if (state.session.isSignedIn) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) { delay(15_000); viewModel.refreshLive() }
+        }
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -152,6 +165,13 @@ fun GrahaAdminRoot(viewModel: GrahaAdminViewModel) {
         return
     }
 
+    // A failed data read is not an empty dashboard. Block all mutations until a real refresh succeeds.
+    if (problem != null) {
+        AlertDialog(onDismissRequest = {}, title = { Text("Data belum tersinkron") },
+            text = { Text(problem ?: "Muat ulang data dari Supabase.") },
+            confirmButton = { TextButton(onClick = viewModel::refreshExpirySweep) { Text("Muat ulang") } },
+            dismissButton = { TextButton(onClick = viewModel::signOut) { Text("Keluar") } })
+    }
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: GrahaRoute.Home.route
@@ -255,7 +275,7 @@ fun GrahaAdminRoot(viewModel: GrahaAdminViewModel) {
                             onOpenReceipts = { navigateTab(GrahaRoute.Receipts) },
                             onOpenReports = { navController.navigate(GrahaRoute.Reports.route) },
                             onApproveBooking = viewModel::approveBooking,
-                            onSimulateOrderDing = viewModel::simulateIncomingOrder
+                            onSimulateOrderDing = { viewModel.testOrderDing() }
                         )
                     }
                     composable(GrahaRoute.Booking.route) {
@@ -283,7 +303,7 @@ fun GrahaAdminRoot(viewModel: GrahaAdminViewModel) {
                             onTransition = viewModel::transitionOrder,
                             onCancelItem = viewModel::cancelOrderItem,
                             onConfirmPayment = viewModel::confirmOrderPayment,
-                            onSimulateIncomingOrder = viewModel::simulateIncomingOrder
+                            onSimulateIncomingOrder = { viewModel.testOrderDing() }
                         )
                     }
                     composable(GrahaRoute.Receipts.route) {

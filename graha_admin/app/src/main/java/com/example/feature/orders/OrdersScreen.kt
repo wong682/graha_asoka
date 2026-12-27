@@ -158,10 +158,8 @@ fun OrdersScreen(
             item {
                 EmptyStateCard(
                     title = "Antrean order kosong",
-                    description = "Order baru dari lapangan akan masuk otomatis dengan notifikasi bunyi ding.",
-                    icon = Icons.Outlined.RestaurantMenu,
-                    actionLabel = "Simulasikan Order Baru",
-                    onAction = onSimulateIncomingOrder
+                    description = "Pesanan pelanggan akan muncul setelah sinkronisasi Supabase. Data diperbarui selama aplikasi terbuka.",
+                    icon = Icons.Outlined.RestaurantMenu
                 )
             }
         } else {
@@ -321,7 +319,7 @@ private fun OrderCard(
                     ) { Text("Selesai Antar") }
                     OutlinedButton(onClick = onCancel, modifier = Modifier.height(48.dp)) { Text("Cancel") }
                 }
-                if (order.paymentStatus == PaymentStatus.UNPAID && order.status != OrderStatus.CANCELLED) {
+                if (order.paymentStatus == PaymentStatus.UNPAID && order.status == OrderStatus.COMPLETED) {
                     OutlinedButton(onClick = onConfirmPayment, modifier = Modifier.height(48.dp)) {
                         Icon(Icons.Outlined.Payments, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))

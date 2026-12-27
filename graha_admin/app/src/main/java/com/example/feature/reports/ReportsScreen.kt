@@ -72,7 +72,7 @@ fun ReportsScreen(
     val customFrom by remember { mutableLongStateOf(System.currentTimeMillis() - 7 * GrahaConstants.ONE_DAY_MS) }
     val customTo by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    val summary = remember(period, state.bookings, state.orders, state.receipts, state.expenses, state.businessSettings) {
+    val summary = remember(period, customFrom, customTo, state.bookings, state.orders, state.orderItems, state.receipts, state.expenses, state.businessSettings, state.blocks) {
         onComputeAnalytics(period, customFrom, customTo)
     }
 

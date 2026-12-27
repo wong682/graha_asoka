@@ -260,7 +260,7 @@ fun WalkInBookingDialog(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        (1..maxFreeDuration.coerceAtMost(6)).forEach { d ->
+                        (1..maxFreeDuration).forEach { d ->
                             FilterChip(
                                 selected = safeDuration == d,
                                 onClick = {

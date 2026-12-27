@@ -18,7 +18,7 @@ import com.example.core.data.BusinessSettingsEntity
 import com.example.core.data.CourtBlockEntity
 import com.example.core.data.EventEntity
 import com.example.core.data.ExpenseEntity
-import com.example.core.data.GrahaRepository
+import com.example.core.data.LiveGrahaRepository
 import com.example.core.data.OrderEntity
 import com.example.core.data.OrderItemEntity
 import com.example.core.data.ProductEntity
@@ -98,12 +98,13 @@ private data class OpsRecordsBundle(
 )
 
 class GrahaAdminViewModel(
-    private val repository: GrahaRepository,
+    private val repository: LiveGrahaRepository,
     private val authService: AuthService,
     private val sessionManager: AuthSessionManager,
     private val notificationHelper: NotificationHelper
 ) : ViewModel() {
 
+    val liveProblem = repository.problem
     val isMockAuthMode: Boolean get() = authService.isMockMode
     val authProviderAvailable: Boolean get() = authService.isAvailable
     val authProviderLabel: String get() = authService.providerLabel
@@ -213,8 +214,12 @@ class GrahaAdminViewModel(
             when (val res = authService.signIn(email, password)) {
                 is DomainResult.Success -> {
                     val user = res.data
-                    if (user.appMode == AppMode.LOCAL_PREVIEW) {
-                        repository.ensureSeeded()
+                    val refreshed = repository.refresh()
+                    if (refreshed is DomainResult.Error) {
+                        authService.signOut()
+                        repository.clear()
+                        onResult(refreshed)
+                        return@launch
                     }
                     sessionManager.saveAuthenticatedSession(
                         user = user,
@@ -245,8 +250,9 @@ class GrahaAdminViewModel(
 
     fun signOut() {
         viewModelScope.launch {
-            authService.signOut()
             sessionManager.signOut()
+            authService.signOut()
+            repository.clear()
             emitMessage("Keluar dari sesi admin.")
         }
     }
@@ -277,6 +283,7 @@ class GrahaAdminViewModel(
             val res = authService.updatePassword(currentPassword, newPassword)
             if (res is DomainResult.Success) {
                 sessionManager.signOut()
+                repository.clear()
                 emitMessage("Password berhasil diperbarui. Silakan masuk kembali dengan password baru.")
             }
             onResult(res)
@@ -311,6 +318,7 @@ class GrahaAdminViewModel(
             val res = authService.resetPassword(recoveryToken, newPassword)
             if (res is DomainResult.Success) {
                 sessionManager.signOut()
+                repository.clear()
             }
             onResult(res)
         }
@@ -322,17 +330,33 @@ class GrahaAdminViewModel(
 
     fun refreshExpirySweep() {
         viewModelScope.launch {
-            val expiredBookings = repository.expireDuePendingBookings()
-            val expiredEvents = repository.expireDueEvents()
+            when (val res = refreshAndNotify()) {
+                is DomainResult.Success -> emitMessage("Data Supabase diperbarui.")
+                is DomainResult.Error -> emitMessage(res.message)
+            }
             refreshDiagnostics()
-            val parts = mutableListOf<String>()
-            if (expiredBookings > 0) parts.add("$expiredBookings booking pending kedaluwarsa")
-            if (expiredEvents > 0) parts.add("$expiredEvents event otomatis diarsipkan")
-            emitMessage(
-                if (parts.isNotEmpty()) parts.joinToString(" • ")
-                else "Jadwal & lifecycle event diperbarui."
-            )
         }
+    }
+
+    // Foreground refresh. Not an FCM replacement; never creates simulated orders.
+    suspend fun refreshLive() { refreshAndNotify() }
+
+    private suspend fun refreshAndNotify(): DomainResult<Unit> {
+        val previousOrders = repository.currentOrders().map { it.id }.toSet()
+        val previousBookings = repository.currentBookings().map { it.id }.toSet()
+        val res = repository.refresh()
+        if (res is DomainResult.Success && uiState.value.session.isSignedIn) {
+            val prefs = uiState.value.session
+            repository.currentOrders().filter { it.id !in previousOrders && it.status == OrderStatus.WAITING }.forEach { order ->
+                notificationHelper.showOrderDingNotification("ord-new-${order.id}", order.publicRef, order.courtCode,
+                    com.example.core.designsystem.Formatters.idr(order.total), prefs.orderDingEnabled)
+            }
+            if (prefs.bookingNotifEnabled) repository.currentBookings().filter {
+                it.id !in previousBookings && it.status == com.example.core.domain.BookingStatus.PENDING_APPROVAL
+            }.forEach { booking -> notificationHelper.showBookingNotification("bkg-new-${booking.id}",
+                "Booking Baru • ${booking.courtCode}", booking.publicRef) }
+        }
+        return res
     }
 
     // Booking Actions
@@ -400,7 +424,7 @@ class GrahaAdminViewModel(
         onResult: (DomainResult<BookingEntity>) -> Unit = {}
     ) {
         viewModelScope.launch {
-            val existing = uiState.value.bookings.firstOrNull { it.id == id } ?: return@launch
+            val existing = uiState.value.bookings.firstOrNull { it.id == id } ?: run { onResult(DomainResult.Error("NOT_FOUND", "Booking tidak ditemukan.")); return@launch }
             val day = BusinessRules.startOfWibDay(existing.startAtMillis)
             val newStart = BusinessRules.wibMillisAt(day, newStartHour)
             val res = repository.rescheduleBooking(id, newCourtCode, newStart)
@@ -462,8 +486,10 @@ class GrahaAdminViewModel(
 
     fun removeBlock(id: String) {
         viewModelScope.launch {
-            repository.removeCourtBlock(id)
-            emitMessage("Blok maintenance dilepas.")
+            when (val res = repository.removeCourtBlock(id)) {
+                is DomainResult.Success -> emitMessage("Blok maintenance dilepas.")
+                is DomainResult.Error -> emitMessage(res.message)
+            }
         }
     }
 
@@ -607,8 +633,10 @@ class GrahaAdminViewModel(
 
     fun deleteExpense(id: String) {
         viewModelScope.launch {
-            repository.softDeleteExpense(id)
-            emitMessage("Pengeluaran dihapus (soft delete audit).")
+            when (val res = repository.softDeleteExpense(id)) {
+                is DomainResult.Success -> emitMessage("Pengeluaran dihapus (soft delete audit).")
+                is DomainResult.Error -> emitMessage(res.message)
+            }
         }
     }
 
@@ -685,8 +713,7 @@ class GrahaAdminViewModel(
 
     fun resetDemoData() {
         viewModelScope.launch {
-            repository.resetDemoData()
-            emitMessage("Data simulasi lokal dikembalikan ke kondisi awal.")
+            emitMessage("Reset simulasi dinonaktifkan; tidak ada data server yang dihapus.")
         }
     }
 
@@ -732,8 +759,10 @@ class GrahaAdminViewModel(
 
     fun deleteEvent(id: String) {
         viewModelScope.launch {
-            repository.softDeleteEvent(id)
-            emitMessage("Event dihapus (soft delete).")
+            when (val res = repository.softDeleteEvent(id)) {
+                is DomainResult.Success -> emitMessage("Event dihapus (soft delete).")
+                is DomainResult.Error -> emitMessage(res.message)
+            }
         }
     }
 
@@ -756,8 +785,10 @@ class GrahaAdminViewModel(
 
     fun deleteRacketService(id: String) {
         viewModelScope.launch {
-            repository.softDeleteRacketService(id)
-            emitMessage("Layanan perbaikan frame dihapus (soft delete).")
+            when (val res = repository.softDeleteRacketService(id)) {
+                is DomainResult.Success -> emitMessage("Layanan perbaikan frame dihapus (soft delete).")
+                is DomainResult.Error -> emitMessage(res.message)
+            }
         }
     }
 
@@ -785,7 +816,8 @@ class GrahaAdminViewModel(
             orders = state.orders,
             orderItems = state.orderItems,
             receipts = state.receipts,
-            expenses = state.expenses
+            expenses = state.expenses,
+            blocks = state.blocks
         )
     }
 

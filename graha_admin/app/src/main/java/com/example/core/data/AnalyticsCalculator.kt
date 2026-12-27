@@ -65,7 +65,8 @@ object AnalyticsCalculator {
         orders: List<OrderEntity>,
         orderItems: List<OrderItemEntity>,
         receipts: List<ReceiptEntity>,
-        expenses: List<ExpenseEntity>
+        expenses: List<ExpenseEntity>,
+        blocks: List<CourtBlockEntity> = emptyList()
     ): AnalyticsSummary {
         val periodReceipts = receipts.filter { it.deletedAtMillis == null && it.paidAtMillis in fromMillis until toMillisExclusive }
         val gross = periodReceipts.filter { it.kind != ReceiptKind.CORRECTION }.sumOf { it.amount }
@@ -81,15 +82,27 @@ object AnalyticsCalculator {
         val periodOrders = orders.filter { it.createdAtMillis in fromMillis until toMillisExclusive && it.status != OrderStatus.CANCELLED }
         val unpaidOrders = periodOrders.filter { it.paymentStatus == PaymentStatus.UNPAID }
 
-        val daysCount = ((toMillisExclusive - fromMillis) / GrahaConstants.ONE_DAY_MS).coerceAtLeast(1L)
-        val hoursOpen = (settings.closingHour - settings.openingHour).coerceAtLeast(1)
-        val availableCourtMinutes = daysCount * 6L * hoursOpen * 60L
-
-        val bookedMinutes = approvedOrDone.sumOf { ((it.endAtMillis - it.startAtMillis) / GrahaConstants.ONE_MINUTE_MS).coerceAtLeast(0L) }
-        val actualPlayingMinutes = periodBookings.sumOf { b ->
+        fun clippedMinutes(start: Long, end: Long): Long =
+            ((minOf(end, toMillisExclusive) - maxOf(start, fromMillis)) / GrahaConstants.ONE_MINUTE_MS).coerceAtLeast(0L)
+        var availableCourtMinutes = 0L
+        var date = BusinessRules.startOfWibDay(fromMillis)
+        while (date < toMillisExclusive) {
+            val open = BusinessRules.wibMillisAt(date, settings.openingHour)
+            val close = BusinessRules.wibMillisAt(date, settings.closingHour)
+            val availableOne = clippedMinutes(open, close)
+            GrahaConstants.COURT_CODES.forEach { court ->
+                val blocked = blocks.filter { it.active && it.courtCode == court }
+                    .sumOf { clippedMinutes(maxOf(open, it.startAtMillis), minOf(close, it.endAtMillis)) }
+                availableCourtMinutes += (availableOne - blocked).coerceAtLeast(0L)
+            }
+            date += GrahaConstants.ONE_DAY_MS
+        }
+        val bookedMinutes = bookings.filter { it.status in setOf(BookingStatus.APPROVED, BookingStatus.COMPLETED) }
+            .sumOf { clippedMinutes(it.startAtMillis, it.endAtMillis) }
+        val actualPlayingMinutes = bookings.sumOf { b ->
             val aStart = b.actualStartMillis ?: return@sumOf 0L
-            val aEnd = b.actualEndMillis ?: System.currentTimeMillis().coerceAtMost(b.endAtMillis)
-            ((aEnd - aStart) / GrahaConstants.ONE_MINUTE_MS).coerceAtLeast(0L)
+            val aEnd = b.actualEndMillis ?: System.currentTimeMillis()
+            clippedMinutes(aStart, aEnd)
         }
 
         val busyCounts = mutableMapOf<Int, Int>()
@@ -105,7 +118,8 @@ object AnalyticsCalculator {
         }
         val busyHours = busyCounts.entries.sortedBy { it.key }.map { HourlyBusyBucket(it.key, it.value) }
 
-        val validOrderIds = periodOrders.map { it.id }.toSet()
+        val validOrderIds = periodReceipts.filter { it.kind == ReceiptKind.AUTO && it.sourceType == com.example.core.domain.ReceiptSourceType.ORDER }
+            .mapNotNull { it.sourceId }.toSet()
         val bestSellers = orderItems
             .filter { it.orderId in validOrderIds && it.status == OrderItemStatus.ACTIVE }
             .groupBy { it.nameSnapshot }
