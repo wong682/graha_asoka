@@ -61,6 +61,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.core.notifications.NotificationPermissionPrompt
 import com.example.core.designsystem.GrahaGreenDark
 import com.example.core.designsystem.GrahaGreenSoft
 import com.example.feature.auth.AdminSignInScreen
@@ -167,6 +168,8 @@ fun GrahaAdminRoot(viewModel: GrahaAdminViewModel) {
         }
         return
     }
+
+    if (problem == null) NotificationPermissionPrompt(onRefresh = viewModel::refreshDiagnostics)
 
     // A failed data read is not an empty dashboard. Block all mutations until a real refresh succeeds.
     if (problem != null) {

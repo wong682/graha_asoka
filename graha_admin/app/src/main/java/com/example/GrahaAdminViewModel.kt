@@ -570,7 +570,7 @@ class GrahaAdminViewModel(
                         soundEnabled = soundEnabled
                     )
                     val audioHint = when (audioRes) {
-                        AudioPlaybackResult.Played -> " (ding diputar)"
+                        AudioPlaybackResult.Posted -> " (notifikasi dikirim)"
                         is AudioPlaybackResult.MutedOrDnd -> " (${audioRes.reason})"
                         is AudioPlaybackResult.Failed -> " (audio gagal: ${audioRes.error})"
                     }
@@ -701,17 +701,17 @@ class GrahaAdminViewModel(
         }
     }
 
-    /** Plays the real bundled ding WAV file directly without creating fake orders or faking success. */
+    /** Posts a real test notification via the same channel as a new order; no fake transaction. */
     fun testOrderDing(): AudioPlaybackResult {
         refreshDiagnostics()
         val result = if (!uiState.value.session.orderDingEnabled) {
             AudioPlaybackResult.MutedOrDnd("Suara notifikasi order sedang dinonaktifkan di pengaturan.")
         } else {
-            notificationHelper.playBundledDing(forTest = true)
+            notificationHelper.testOrderNotification()
         }
         when (result) {
-            AudioPlaybackResult.Played ->
-                emitMessage("Nada ding order berhasil diputar (file audio order_ding.wav).")
+            AudioPlaybackResult.Posted ->
+                emitMessage("Notifikasi tes order dikirim. Dengarkan nada ding dan periksa pengaturan HP.")
             is AudioPlaybackResult.MutedOrDnd ->
                 emitMessage("Audio tidak berbunyi: ${result.reason}")
             is AudioPlaybackResult.Failed ->
@@ -869,7 +869,6 @@ class GrahaAdminViewModel(
     }
 
     override fun onCleared() {
-        notificationHelper.releasePlayer()
         super.onCleared()
     }
 

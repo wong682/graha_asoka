@@ -90,6 +90,15 @@ import com.example.core.designsystem.StatusRedText
 import com.example.core.domain.DomainResult
 import com.example.core.domain.IndonesianPhoneValidator
 import com.example.core.notifications.AudioPlaybackResult
+import com.example.core.notifications.NotificationHelper
+import com.example.core.notifications.canRequestNotificationPermission
+import com.example.core.notifications.markNotificationRequest
+import com.example.core.notifications.openGrahaNotificationSettings
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @Composable
 fun SettingsScreen(
@@ -132,6 +141,16 @@ fun SettingsScreen(
     val bs = state.businessSettings
     val profile = state.adminProfile
     val diag = state.notificationDiagnostics
+    val notificationContext = LocalContext.current
+    val notificationLifecycle = LocalLifecycleOwner.current.lifecycle
+    val refreshNotificationStatus by rememberUpdatedState(onRefreshDiagnostics)
+    DisposableEffect(notificationLifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refreshNotificationStatus()
+        }
+        notificationLifecycle.addObserver(observer)
+        onDispose { notificationLifecycle.removeObserver(observer) }
+    }
 
     var openText by remember(bs) { mutableStateOf(bs.openingHour.toString()) }
     var closeText by remember(bs) { mutableStateOf(bs.closingHour.toString()) }
@@ -146,7 +165,8 @@ fun SettingsScreen(
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showAllAuditLogs by remember { mutableStateOf(false) }
     var lastTestResult by remember { mutableStateOf<AudioPlaybackResult?>(null) }
-    var testingBooking by remember { mutableStateOf(false) }
+    // 0 = permission only; 1 = booking test; 2 = order test.
+    var pendingNotificationTest by remember { mutableStateOf(0) }
 
     LaunchedEffect(Unit) {
         onRefreshDiagnostics()
@@ -157,9 +177,12 @@ fun SettingsScreen(
     ) { granted ->
         onRefreshDiagnostics()
         if (granted) {
-            if (testingBooking) onTestBooking() else lastTestResult = onTestDing()
+            when (pendingNotificationTest) {
+                1 -> onTestBooking()
+                2 -> lastTestResult = onTestDing()
+            }
         }
-        testingBooking=false
+        pendingNotificationTest = 0
     }
 
     val recoveryValidation = IndonesianPhoneValidator.validate(recoveryPhone, required = true)
@@ -414,9 +437,9 @@ fun SettingsScreen(
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         StatusPill(
-                            if (diag.permissionGranted) "Izin: Aktif" else "Izin: Ditolak",
-                            if (diag.permissionGranted) StatusEmeraldBg else StatusRedBg,
-                            if (diag.permissionGranted) StatusEmeraldText else StatusRedText
+                            if (diag.permissionGranted && diag.notificationsEnabled) "Izin: Aktif" else "Izin: Nonaktif",
+                            if (diag.permissionGranted && diag.notificationsEnabled) StatusEmeraldBg else StatusRedBg,
+                            if (diag.permissionGranted && diag.notificationsEnabled) StatusEmeraldText else StatusRedText
                         )
                         StatusPill(
                             "Mode: ${diag.ringerModeLabel}",
@@ -428,11 +451,24 @@ fun SettingsScreen(
                         }
                     }
                     Text(
-                        "Volume notifikasi: ${diag.notifVolume}/${diag.notifMaxVolume} • Sumber audio: res/raw/order_ding.wav",
+                        "Volume notifikasi: ${diag.notifVolume}/${diag.notifMaxVolume} • Nada Graha: booking_chime.wav & order_ding.wav",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
+                    Text("Booking: ${diag.bookingChannelLabel}\nOrder: ${diag.orderChannelLabel}",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(onClick = {
+                        if (canRequestNotificationPermission(notificationContext)) {
+                            pendingNotificationTest = 0
+                            markNotificationRequest(notificationContext)
+                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else openGrahaNotificationSettings(notificationContext)
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Aktifkan / Kelola Izin Notifikasi") }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        TextButton(onClick = { openGrahaNotificationSettings(notificationContext, NotificationHelper.CHANNEL_BOOKING) }) { Text("Pengaturan nada booking Android") }
+                        TextButton(onClick = { openGrahaNotificationSettings(notificationContext, NotificationHelper.CHANNEL_ORDER_DING) }) { Text("Pengaturan nada order Android") }
+                    }
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Ding Khusus Order Baru", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
@@ -446,7 +482,7 @@ fun SettingsScreen(
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Notifikasi Booking & Walk-in", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            Text("Nada notifikasi standar Android saat booking baru berhasil", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Nada dua ketukan Graha saat booking baru berhasil", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(
                             checked = state.session.bookingNotifEnabled,
@@ -456,7 +492,7 @@ fun SettingsScreen(
 
                     lastTestResult?.let { res ->
                         val (bg, fg, msg) = when (res) {
-                            AudioPlaybackResult.Played -> Triple(StatusEmeraldBg, StatusEmeraldText, "Hasil tes: Audio ding berhasil diputar.")
+                            AudioPlaybackResult.Posted -> Triple(StatusEmeraldBg, StatusEmeraldText, "Notifikasi tes dikirim. Periksa apakah nada Graha terdengar.")
                             is AudioPlaybackResult.MutedOrDnd -> Triple(StatusAmberBg, StatusAmberText, "Hasil tes: Tidak berbunyi — ${res.reason}")
                             is AudioPlaybackResult.Failed -> Triple(StatusRedBg, StatusRedText, "Hasil tes: Gagal — ${res.error}")
                         }
@@ -467,12 +503,13 @@ fun SettingsScreen(
 
                     OutlinedButton(
                         onClick = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !diag.permissionGranted) {
-                                testingBooking=false
+                            if (canRequestNotificationPermission(notificationContext)) {
+                                pendingNotificationTest = 2
+                                markNotificationRequest(notificationContext)
                                 notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            } else {
-                                lastTestResult = onTestDing()
-                            }
+                            } else if (!diag.permissionGranted || !diag.notificationsEnabled) {
+                                openGrahaNotificationSettings(notificationContext)
+                            } else lastTestResult = onTestDing()
                         },
                         modifier = Modifier.fillMaxWidth().height(48.dp)
                     ) {
@@ -481,9 +518,12 @@ fun SettingsScreen(
                         Text("Tes Nada Dering Order")
                     }
                     OutlinedButton(onClick = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !diag.permissionGranted) {
-                            testingBooking=true
+                        if (canRequestNotificationPermission(notificationContext)) {
+                            pendingNotificationTest = 1
+                            markNotificationRequest(notificationContext)
                             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else if (!diag.permissionGranted || !diag.notificationsEnabled) {
+                            openGrahaNotificationSettings(notificationContext)
                         } else onTestBooking()
                     },modifier=Modifier.fillMaxWidth().height(48.dp)) { Text("Tes Notifikasi Booking") }
                     Text(
