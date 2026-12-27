@@ -2,6 +2,7 @@ package com.example.feature.receipts
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -139,22 +140,34 @@ fun ReceiptsScreen(
                             modifier = Modifier.fillMaxWidth().padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            // Keep the amount independent of the potentially long receipt ID.
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    StatusPill(r.kind.label, bg, fg)
-                                    Text(r.number, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                StatusPill(r.kind.label, bg, fg)
+                                Box(
+                                    modifier = Modifier.weight(1f),
+                                    contentAlignment = Alignment.CenterEnd
+                                ) {
+                                    Text(
+                                        if (r.kind == ReceiptKind.CORRECTION) Formatters.idrSigned(r.amount) else Formatters.idr(r.amount),
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (r.amount < 0) StatusRedText else GrahaGreenDark,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
-                                Text(
-                                    if (r.kind == ReceiptKind.CORRECTION) Formatters.idrSigned(r.amount) else Formatters.idr(r.amount),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (r.amount < 0) StatusRedText else GrahaGreenDark
-                                )
                             }
+                            Text(
+                                r.number,
+                                modifier = Modifier.fillMaxWidth(),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
                             Text(r.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                             Text("${r.sourceType.label} • ${Formatters.wibDateTime(r.paidAtMillis)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (r.description.isNotBlank()) {

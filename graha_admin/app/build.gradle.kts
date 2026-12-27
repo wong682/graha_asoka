@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.grahaadmin.ksmrqp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 13
-    versionName = "3.2.3-b8.13"
+    versionCode = 14
+    versionName = "3.2.3-b8.14"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
