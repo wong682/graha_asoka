@@ -1,77 +1,30 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getCancelEligibility } from '@/lib/domain/rules';
-import {
-  getCookieFromRequest,
-  GUEST_COOKIE_NAME,
-  verifyMutationOrigin,
-} from '@/lib/server/security';
-import {
-  appendAudit,
-  findValidGuestSession,
-  mutateStore,
-  pushNotification,
-} from '@/lib/server/store';
-import { cancelBookingSchema } from '@/lib/validation/schemas';
-
-export async function POST(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
-  if (!verifyMutationOrigin(req)) {
-    return NextResponse.json({ error: 'Asal permintaan tidak diizinkan.' }, { status: 403 });
-  }
-
-  const rawToken = getCookieFromRequest(req, GUEST_COOKIE_NAME);
-  if (!rawToken) {
-    return NextResponse.json({ error: 'Sesi pelanggan tidak ditemukan.' }, { status: 401 });
-  }
-
-  const { id } = await context.params;
-  const body = await req.json().catch(() => ({}));
-  const parsed = cancelBookingSchema.safeParse(body);
-  const reason = parsed.success ? parsed.data.reason || 'Dibatalkan oleh pelanggan' : 'Dibatalkan oleh pelanggan';
-
-  const result = await mutateStore((state, now) => {
-    const session = findValidGuestSession(state, rawToken);
-    if (!session) {
-      return { ok: false as const, status: 401, error: 'Sesi pelanggan tidak valid atau sudah dicabut.' };
+import { createServerSupabaseClient } from '@/lib/server/supabase';
+import { checkRateLimit, verifyMutationOrigin, getCookieFromRequest, GUEST_COOKIE_NAME, sha256Hex } from '@/lib/server/security';
+export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
+  if (!verifyMutationOrigin(req)) return NextResponse.json({error:'Asal permintaan tidak diizinkan.'},{status:403});
+  if (!checkRateLimit(req,'guest_cancel_booking',20)) return NextResponse.json({error:'Terlalu banyak percobaan.'},{status:429});
+  const token = getCookieFromRequest(req,GUEST_COOKIE_NAME);
+  if (!token) return NextResponse.json({error:'Sesi pelanggan tidak ditemukan.'},{status:401});
+  try {
+    const {id} = await context.params;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return NextResponse.json({error:'Booking tidak ditemukan.'},{status:404});
+    const result = await createServerSupabaseClient().rpc('cancel_guest_booking',{p_booking_id:id,p_token_hash:sha256Hex(token)});
+    if (result.error) {
+      const errors: Record<string,[number,string]> = {
+        INVALID_GUEST_SESSION:[401,'Sesi pelanggan tidak valid.'],
+        BOOKING_NOT_FOUND:[404,'Booking tidak ditemukan.'],
+        INVALID_BOOKING_STATUS:[409,'Booking tidak dapat dibatalkan.'],
+        BOOKING_ALREADY_STARTED:[409,'Jadwal sudah dimulai.'],
+        CANCELLATION_WINDOW_EXPIRED:[409,'Batas pembatalan dua jam telah berakhir.'],
+        SESSION_ALREADY_STARTED:[409,'Sesi sudah dimulai.']
+      };
+      const known=errors[result.error.message];
+      if (known) return NextResponse.json({error:known[1]},{status:known[0]});
+      console.error('Cancel booking RPC',result.error.code,result.error.message);
+      return NextResponse.json({error:'Gagal membatalkan booking.'},{status:500});
     }
-
-    const booking = state.bookings.find((b) => b.id === id && b.guest_session_id === session.id);
-    if (!booking) {
-      return { ok: false as const, status: 404, error: 'Booking tidak ditemukan.' };
-    }
-
-    const eligibility = getCancelEligibility(booking, now);
-    if (!eligibility.can_cancel) {
-      return { ok: false as const, status: 409, error: eligibility.reason };
-    }
-
-    booking.reservation_status = 'CANCELLED';
-    booking.cancel_reason = reason;
-    booking.updated_at = now.toISOString();
-
-    pushNotification(
-      state,
-      session.id,
-      `Booking ${booking.public_ref} dibatalkan`,
-      `Slot Lapangan ${booking.court_id} telah dilepas. Tidak ada biaya pembatalan.`
-    );
-    appendAudit(
-      state,
-      'GUEST',
-      'BOOKING_CANCELLED_BY_GUEST',
-      'BOOKING',
-      booking.id,
-      `${booking.public_ref} dibatalkan mandiri oleh pelanggan`
-    );
-
-    return { ok: true as const, booking };
-  });
-
-  if (!result.ok) {
-    return NextResponse.json({ error: result.error }, { status: result.status });
-  }
-
-  return NextResponse.json({ booking: result.booking });
+    if (result.data?.success !== true) throw new Error('Invalid cancellation response');
+    return NextResponse.json({success:true,booking_id:id,status:'CANCELLED'});
+  } catch { return NextResponse.json({error:'Gagal membatalkan booking.'},{status:500}); }
 }
