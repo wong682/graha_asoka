@@ -1,2 +1,5 @@
-import {NextResponse} from 'next/server';
-export async function POST(){return NextResponse.json({error:'Fitur sementara dinonaktifkan selama integrasi Supabase.'},{status:503});}
+import {NextRequest,NextResponse} from 'next/server';
+import {createServerSupabaseClient} from '@/lib/server/supabase';
+import {checkRateLimit,verifyMutationOrigin,getCookieFromRequest,GUEST_COOKIE_NAME,sha256Hex} from '@/lib/server/security';
+export async function POST(req:NextRequest,context:{params:Promise<{id:string}>}){
+ if(!verifyMutationOrigin(req))return NextResponse.json({error:'Asal permintaan tidak diizinkan.'},{status:403});if(!checkRateLimit(req,'guest_cancel_order',20))return NextResponse.json({error:'Terlalu banyak percobaan.'},{status:429});const token=getCookieFromRequest(req,GUEST_COOKIE_NAME);if(!token)return NextResponse.json({error:'Sesi tidak ditemukan.'},{status:401});try{const {id}=await context.params;if(!/^[0-9a-f-]{36}$/i.test(id))return NextResponse.json({error:'ID tidak valid.'},{status:400});const r=await createServerSupabaseClient().rpc('cancel_guest_order',{p_order_id:id,p_token_hash:sha256Hex(token)});if(r.error){console.error('Cancel order RPC',r.error.code,r.error.message);return NextResponse.json({error:'Pesanan tidak dapat dibatalkan.'},{status:409});}return NextResponse.json({success:true});}catch{return NextResponse.json({error:'Gagal membatalkan pesanan.'},{status:500});}}
