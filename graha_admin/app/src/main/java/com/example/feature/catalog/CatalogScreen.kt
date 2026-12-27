@@ -31,7 +31,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import com.example.core.designsystem.GrahaChoiceChip as FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,6 +64,7 @@ import com.example.core.designsystem.GrahaCard
 import com.example.core.designsystem.GrahaGreen
 import com.example.core.designsystem.InfoNoteBanner
 import com.example.core.designsystem.MediaImage
+import com.example.core.designsystem.SelectedImagePreview
 import com.example.core.designsystem.StatusEmeraldBg
 import com.example.core.designsystem.StatusEmeraldText
 import com.example.core.designsystem.StatusPill
@@ -242,6 +243,7 @@ private fun ProductFormDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                Text("Kategori dipilih: ${category.label}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ProductCategory.entries.forEach { c ->
                         FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c.label) }, modifier = Modifier.height(48.dp))
@@ -259,6 +261,7 @@ private fun ProductFormDialog(
                     Spacer(Modifier.width(6.dp))
                     Text(if (imageRef.isNullOrBlank()) "Pilih Foto (Photo Picker)" else "Ganti Foto Produk")
                 }
+                SelectedImagePreview(imageRef, "Pratinjau foto produk")
             }
         },
         confirmButton = {

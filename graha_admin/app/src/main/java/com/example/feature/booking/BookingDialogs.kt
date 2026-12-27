@@ -13,7 +13,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import com.example.core.designsystem.GrahaChoiceChip as FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import com.example.core.data.BookingEntity
 import com.example.core.data.BusinessSettingsEntity
 import com.example.core.data.CourtBlockEntity
@@ -103,10 +104,14 @@ fun WalkInBookingDialog(
         onResult: (DomainResult<BookingEntity>) -> Unit
     ) -> Unit
 ) {
-    val now = remember { System.currentTimeMillis() }
-    val todayStart = remember { BusinessRules.startOfWibDay(now) }
-    val isToday = BusinessRules.startOfWibDay(selectedDayStartMillis) == todayStart
-    val currentWibHour = remember { BusinessRules.wibHourOfDay(now) }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) { now = System.currentTimeMillis(); delay(5000L) }
+    }
+    val todayStart = BusinessRules.startOfWibDay(now)
+    val selectedDay = BusinessRules.startOfWibDay(selectedDayStartMillis)
+    val isToday = selectedDay == todayStart
+    val currentWibHour = BusinessRules.wibHourOfDay(now)
 
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
@@ -127,8 +132,8 @@ fun WalkInBookingDialog(
     }
 
     fun slotStatusLabel(hour: Int): String? {
-        if (isToday && hour < currentWibHour) return "Lewat"
         val s = BusinessRules.wibMillisAt(selectedDayStartMillis, hour)
+        if (!BusinessRules.isWalkInStartAllowed(s, now)) return "Lewat"
         val e = s + GrahaConstants.ONE_HOUR_MS
         val blkHit = existingBlocks.any {
             it.courtCode == courtCode && BusinessRules.hasIntervalOverlap(it.startAtMillis, it.endAtMillis, s, e)
@@ -144,15 +149,15 @@ fun WalkInBookingDialog(
     }
 
     // Automatically move startHour to first free slot when court changes and selected hour is blocked/occupied.
-    LaunchedEffect(courtCode, courtIntervals) {
-        if (slotStatusLabel(startHour) != null) {
+    LaunchedEffect(courtCode, courtIntervals, selectedDay, todayStart, currentWibHour, settings.openingHour, settings.closingHour) {
+        if (startHour !in (settings.openingHour until settings.closingHour) || slotStatusLabel(startHour) != null) {
             val firstFree = (settings.openingHour until settings.closingHour).firstOrNull { slotStatusLabel(it) == null }
             if (firstFree != null) startHour = firstFree
         }
     }
 
     val selectedStartMillis = BusinessRules.wibMillisAt(selectedDayStartMillis, startHour)
-    val startSlotBlocked = slotStatusLabel(startHour) != null
+    val startSlotBlocked = startHour !in (settings.openingHour until settings.closingHour) || slotStatusLabel(startHour) != null
     val maxFreeDuration = if (startSlotBlocked) 0 else BusinessRules.maxAvailableConsecutiveHours(
         startMillis = selectedStartMillis,
         closingHour = settings.closingHour,
@@ -214,7 +219,7 @@ fun WalkInBookingDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("Pilih Lapangan", style = MaterialTheme.typography.labelLarge)
+                Text("Lapangan dipilih: $courtCode", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -232,6 +237,8 @@ fun WalkInBookingDialog(
                     }
                 }
                 Text("Jam Mulai (WIB) — slot terisi/lewat dinonaktifkan", style = MaterialTheme.typography.labelLarge)
+                Text(if (startSlotBlocked) "Jam dipilih: belum tersedia" else "Jam dipilih: %02d:00 WIB".format(startHour),
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -256,6 +263,7 @@ fun WalkInBookingDialog(
                     DialogErrorBanner("Tidak ada jam kosong yang tersedia di Lapangan $courtCode pada tanggal ini. Pilih lapangan atau tanggal lain.")
                 } else {
                     Text("Durasi Berurutan Tersedia (maks ${maxFreeDuration} jam)", style = MaterialTheme.typography.labelLarge)
+                    Text("Durasi dipilih: $safeDuration jam", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -289,6 +297,11 @@ fun WalkInBookingDialog(
                     phoneTouched = true
                     if (phoneValidation is IndonesianPhoneValidator.ValidationResult.Invalid) {
                         submitError = phoneValidation.message
+                        return@Button
+                    }
+                    val submitNow = System.currentTimeMillis()
+                    if (!BusinessRules.isWalkInStartAllowed(selectedStartMillis, submitNow) || startSlotBlocked) {
+                        submitError = "Jam mulai sudah lewat atau tidak tersedia. Pilih ulang."
                         return@Button
                     }
                     isSubmitting = true
@@ -330,7 +343,7 @@ fun BlockCourtDialog(
         title = { Text("Nonaktifkan Lapangan") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Pilih Lapangan")
+                Text("Lapangan dipilih: $court", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 GrahaConstants.COURT_CODES.chunked(3).forEach { codes ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         codes.forEach { code -> FilterChip(selected = court == code, onClick = { court = code; error = null }, label = { Text(code) }, enabled = !busy) }

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -81,6 +80,7 @@ import com.example.core.designsystem.GrahaCard
 import com.example.core.designsystem.GrahaGreen
 import com.example.core.designsystem.InfoNoteBanner
 import com.example.core.designsystem.MediaImage
+import com.example.core.designsystem.SelectedImagePreview
 import com.example.core.designsystem.StatusAmberBg
 import com.example.core.designsystem.StatusAmberText
 import com.example.core.designsystem.StatusBlueBg
@@ -556,13 +556,14 @@ private fun EventFormDialog(
     )
 
     androidx.activity.compose.BackHandler(enabled = true) { if (!isSubmitting) onDismiss() }
-    Column(Modifier.fillMaxSize().imePadding()) {
+    // NavHost already applies IME insets. One scroll container keeps actions below inputs.
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onDismiss, enabled = !isSubmitting) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Batal") }
             Text(if (initial == null) "Tambah Event" else "Edit Event", style = MaterialTheme.typography.titleLarge)
         }
             Column(
-                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedTextField(
@@ -627,6 +628,7 @@ private fun EventFormDialog(
                     onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                     modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) { Text("Pilih Banner Event") }
+                SelectedImagePreview(imageRef, "Pratinjau banner event")
                 submitError?.let { err ->
                     Surface(color = StatusRedBg, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                         Text(err, color = StatusRedText, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
@@ -753,6 +755,7 @@ private fun ServiceFormDialog(
                     onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                     modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) { Text("Pilih Foto Layanan") }
+                SelectedImagePreview(imageRef, "Pratinjau foto layanan frame")
             }
         },
         confirmButton = {

@@ -280,6 +280,14 @@ object BusinessRules {
         return targetStartMillis >= todayStart && targetStartMillis < maxDayExclusive
     }
 
+    /** Walk-in may reserve the current WIB hour, but never an earlier hour or an out-of-horizon date. */
+    fun isWalkInStartAllowed(startAtMillis: Long, nowMillis: Long): Boolean {
+        val currentHourStart = wibMillisAt(startOfWibDay(nowMillis), wibHourOfDay(nowMillis))
+        val alignedStart = wibMillisAt(startOfWibDay(startAtMillis), wibHourOfDay(startAtMillis))
+        return startAtMillis == alignedStart && startAtMillis >= currentHourStart &&
+            isWithinBookingHorizon(startAtMillis, nowMillis)
+    }
+
     /** Return max consecutive free hours starting at [startHour] on [dayStartMillis] without hitting bookings/blocks/closingHour. */
     fun maxAvailableConsecutiveHours(
         startMillis: Long,

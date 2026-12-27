@@ -227,6 +227,8 @@ class LiveGrahaRepository(private val context: Context, private val api: Supabas
 
     suspend fun createWalkInBooking(customerName:String,rawPhone:String,courtCode:String,startAtMillis:Long,durationHours:Int):DomainResult<BookingEntity> = action {
         require(durationHours>0) { "Durasi minimal 1 jam." }
+        val now = System.currentTimeMillis()
+        require(BusinessRules.isWalkInStartAllowed(startAtMillis, now)) { "Walk-in hanya boleh memilih jam berjalan atau berikutnya dalam rentang booking (WIB)." }
         val total=BusinessRules.calculateRentAmount(durationHours,snapshot.value.settings.hourlyRate)
         val res=rpc("create_graha_booking",json("p_name" to customerName.trim(),"p_whatsapp" to normalizedPhone(rawPhone),"p_court_id" to courtCode,"p_start_at" to iso(startAtMillis),"p_end_at" to iso(startAtMillis+durationHours*GrahaConstants.ONE_HOUR_MS),"p_expected_total" to total,"p_source" to "WALK_IN"))
         val id=res.getJSONObject("booking").getString("id"); reloadAfterMutation(); booking(id)

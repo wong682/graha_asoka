@@ -30,7 +30,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
+import com.example.core.designsystem.GrahaChoiceChip as FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -464,11 +464,11 @@ private fun BookingItemCard(
                             fontWeight = FontWeight.Bold
                         )
                     }
-                    Text(b.publicRef, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    StatusPill(b.source.label, StatusSlateBg, StatusSlateText)
                 }
-                Text(Formatters.idr(b.rentAmount), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(Formatters.idr(b.rentAmount), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
+            Text(b.publicRef, modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+            StatusPill(b.source.label, StatusSlateBg, StatusSlateText)
 
             Text(b.customerName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
             Text(
