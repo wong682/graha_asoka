@@ -89,6 +89,7 @@ fun ReportsScreen(
     var customTo by remember { mutableLongStateOf(BusinessRules.startOfWibDay(System.currentTimeMillis())) }
     var scope by remember { mutableStateOf(ReportScope.OPERATIONAL) }
     var manage by remember { mutableStateOf(false) }
+    var resetHistory by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf(0) }
     var exporting by remember { mutableStateOf(false) }
     val data=state.reportData
@@ -98,6 +99,7 @@ fun ReportsScreen(
         AnalyticsDataScreen(state,viewModel,range,{manage=false},onOpenBooking,onOpenOrders,onOpenReceipts,onOpenExpenses,onMessage)
         return
     }
+    if(resetHistory) { BookingHistoryResetDialog(range,viewModel,{resetHistory=false},onMessage) }
     val summary = remember(range,scope,data) { data.summary(range,scope) }
     fun export(print:Boolean) {
         if(exporting || scope!=ReportScope.OPERATIONAL) return
@@ -171,6 +173,8 @@ fun ReportsScreen(
                 ReportScope.entries.forEach { f -> GrahaChoiceChip(selected=scope==f,onClick={scope=f},label={Text(f.label)},enabled=!exporting) }
             }
             OutlinedButton(onClick={manage=true},modifier=Modifier.fillMaxWidth(),enabled=!exporting) { Text("Kelola Data Analitik") }
+            OutlinedButton(onClick={resetHistory=true},modifier=Modifier.fillMaxWidth(),enabled=!exporting) { Text("Reset Riwayat Booking (Periode)",color=MaterialTheme.colorScheme.error) }
+            Text("Pilih periode dahulu, termasuk Custom untuk tanggal/bulan/tahun tertentu.",style=MaterialTheme.typography.labelSmall)
             Text("${Formatters.wibIsoDate(range.from)} — ${Formatters.wibIsoDate(range.toExclusive-1)} • ${scope.label}",style=MaterialTheme.typography.bodySmall)
             if(scope!=ReportScope.OPERATIONAL) InfoNoteBanner("Pratinjau data pengujian. Pilih Operasional untuk mengekspor PDF resmi.")
             else InfoNoteBanner("Data dummy tidak termasuk dalam analitik dan PDF resmi. Data akan dimuat ulang sebelum ekspor.")

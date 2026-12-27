@@ -45,6 +45,7 @@ export const createBookingSchema = z.object({
     .min(2, 'Nama lengkap minimal 2 karakter.')
     .max(80, 'Nama lengkap maksimal 80 karakter.'),
   whatsapp: whatsappPhoneSchema,
+  start_new_session: z.boolean().optional(),
   test_code: z.string().regex(/^[a-f0-9]{32}$/, "Kode uji tidak valid.").optional(),
 });
 

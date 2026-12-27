@@ -115,6 +115,7 @@ fun SettingsScreen(
     onUpdateBusinessSettings: (openingHour: Int, closingHour: Int, hourlyRate: Long) -> Unit,
     onUpdateNotifPrefs: (orderDing: Boolean, bookingNotif: Boolean) -> Unit,
     onTestDing: () -> AudioPlaybackResult,
+    onTestBooking: () -> Unit,
     onRefreshDiagnostics: () -> Unit,
     onIssueRecoveryToken: (String, (DomainResult<String>) -> Unit) -> Unit,
     onClearRecoveryToken: () -> Unit,
@@ -145,6 +146,7 @@ fun SettingsScreen(
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showAllAuditLogs by remember { mutableStateOf(false) }
     var lastTestResult by remember { mutableStateOf<AudioPlaybackResult?>(null) }
+    var testingBooking by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         onRefreshDiagnostics()
@@ -152,9 +154,12 @@ fun SettingsScreen(
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { _ ->
+    ) { granted ->
         onRefreshDiagnostics()
-        lastTestResult = onTestDing()
+        if (granted) {
+            if (testingBooking) onTestBooking() else lastTestResult = onTestDing()
+        }
+        testingBooking=false
     }
 
     val recoveryValidation = IndonesianPhoneValidator.validate(recoveryPhone, required = true)
@@ -440,8 +445,8 @@ fun SettingsScreen(
                     }
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Notifikasi Booking Biasa", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            Text("Tanpa bunyi ding khusus", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Notifikasi Booking & Walk-in", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text("Nada notifikasi standar Android saat booking baru berhasil", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(
                             checked = state.session.bookingNotifEnabled,
@@ -463,6 +468,7 @@ fun SettingsScreen(
                     OutlinedButton(
                         onClick = {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !diag.permissionGranted) {
+                                testingBooking=false
                                 notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             } else {
                                 lastTestResult = onTestDing()
@@ -474,8 +480,14 @@ fun SettingsScreen(
                         Spacer(Modifier.width(6.dp))
                         Text("Tes Nada Dering Order")
                     }
+                    OutlinedButton(onClick = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !diag.permissionGranted) {
+                            testingBooking=true
+                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else onTestBooking()
+                    },modifier=Modifier.fillMaxWidth().height(48.dp)) { Text("Tes Notifikasi Booking") }
                     Text(
-                        "Catatan: FCM background push membutuhkan google-services.json & server outbox Supabase yang belum terhubung pada preview ini.",
+                        "Booking online dan order baru diperiksa saat aplikasi terbuka (sekitar 15 detik + waktu jaringan). Walk-in berbunyi setelah server sukses. Izin, volume, channel dan DND Android tetap berlaku; push FCM saat aplikasi tertutup belum aktif.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

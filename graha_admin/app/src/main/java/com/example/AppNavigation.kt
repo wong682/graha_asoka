@@ -114,7 +114,7 @@ fun GrahaAdminRoot(viewModel: GrahaAdminViewModel) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(state.session.isSignedIn, lifecycle) {
         if (state.session.isSignedIn) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) { delay(15_000); viewModel.refreshLive() }
+            while (true) { viewModel.refreshLive(); delay(15_000) }
         }
     }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -387,6 +387,7 @@ fun GrahaAdminRoot(viewModel: GrahaAdminViewModel) {
                             onUpdateBusinessSettings = viewModel::updateBusinessSettings,
                             onUpdateNotifPrefs = viewModel::updateNotificationPrefs,
                             onTestDing = { viewModel.testOrderDing() },
+                            onTestBooking = viewModel::testBookingNotification,
                             onRefreshDiagnostics = viewModel::refreshDiagnostics,
                             onIssueRecoveryToken = viewModel::issueRecoveryToken,
                             onClearRecoveryToken = viewModel::clearRecoveryToken,

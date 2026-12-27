@@ -20,10 +20,10 @@ export function MediaFrame({
   fallbackVariant = 'product',
   priority = false,
 }: MediaFrameProps) {
-  const [failed, setFailed] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
   const safeSrc = src?.trim() || '';
-  const showFallback = !safeSrc || failed;
+  const showFallback = !safeSrc || failedSrc === safeSrc;
 
   const Icon =
     fallbackVariant === 'event'
@@ -47,11 +47,12 @@ export function MediaFrame({
         </div>
       ) : (
         <img
+          key={safeSrc}
           src={safeSrc}
           alt={alt}
           referrerPolicy="no-referrer"
           loading={priority ? 'eager' : 'lazy'}
-          onError={() => setFailed(true)}
+          onError={() => setFailedSrc(safeSrc)}
           className="w-full h-full object-cover transition-transform duration-300"
         />
       )}

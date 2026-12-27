@@ -75,6 +75,7 @@ export function BookingView({ initialSettings, initialTodayWib }: BookingViewPro
   const [waError, setWaError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [confirmNewSessionFor, setConfirmNewSessionFor] = useState<string | null>(null);
   const [createdBooking, setCreatedBooking] = useState<BookingHistoryItem | null>(null);
 
   const nameInputRef = useRef<HTMLInputElement | null>(null);
@@ -236,6 +237,7 @@ export function BookingView({ initialSettings, initialTodayWib }: BookingViewPro
 
   const handleWhatsappChange = (value: string) => {
     setWhatsapp(value);
+    setConfirmNewSessionFor(null);
     setSubmitError(null);
     if (waTouched || waError) {
       const result = validateIndonesianWhatsApp(value);
@@ -296,11 +298,16 @@ export function BookingView({ initialSettings, initialTodayWib }: BookingViewPro
           duration_hours: quote.duration_hours,
           customer_name: cleanName,
           whatsapp: waValidation.e164,
+          ...(confirmNewSessionFor === waValidation.e164 ? { start_new_session: true } : {}),
           ...(isTestRequest ? { test_code: testCode.trim() } : {}),
         }),
       });
       const json = await res.json();
       if (!res.ok) {
+        if (res.status === 409 && json.code === 'SESSION_PHONE_CHANGED') {
+          setConfirmNewSessionFor(waValidation.e164);
+          return;
+        }
         if (json.field === 'whatsapp') {
           setWaError(json.error || 'Masukkan nomor WhatsApp Indonesia yang valid.');
           waInputRef.current?.focus();
@@ -315,6 +322,7 @@ export function BookingView({ initialSettings, initialTodayWib }: BookingViewPro
       }
       setCreatedBooking(json.booking as BookingHistoryItem);
       setTestCode('');
+      setConfirmNewSessionFor(null);
       setSelectedStartHour(null);
       setQuote(null);
       setWhatsapp('');
@@ -726,6 +734,14 @@ export function BookingView({ initialSettings, initialTodayWib }: BookingViewPro
                   </div>
                 </div>
 
+                {confirmNewSessionFor && (
+                  <div role="status" className="p-4 rounded-xl bg-[#E7F4ED] border border-[#C8E4D5] text-sm text-[#18181B] space-y-2">
+                    <p className="font-semibold">Booking dengan nomor WhatsApp baru?</p>
+                    <p className="text-xs leading-relaxed text-[#52525B]">Kamu dapat melanjutkan tanpa membuka browser lain. Booking sebelumnya tetap tersimpan, tetapi riwayat sesi lama tidak dapat dibuka dari sesi baru. Jika masih memerlukan akses ke riwayat lama, gunakan nomor sebelumnya atau buka booking baru di browser terpisah.</p>
+                    <button type="button" disabled={submitting} onClick={() => { setConfirmNewSessionFor(null); waInputRef.current?.focus(); }} className="min-h-[44px] underline text-xs font-semibold text-[#287355]">Gunakan nomor sebelumnya</button>
+                  </div>
+                )}
+
                 {submitError && (
                   <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 space-y-1.5">
                     <div className="flex items-start gap-2">
@@ -753,7 +769,7 @@ export function BookingView({ initialSettings, initialTodayWib }: BookingViewPro
                 >
                   {submitting
                     ? 'Mengirim Booking...'
-                    : 'Kirim Booking (Bayar di GOR)'}
+                    : confirmNewSessionFor ? 'Lanjut dengan Nomor Baru (Bayar di GOR)' : 'Kirim Booking (Bayar di GOR)'}
                 </button>
               </form>
             )}

@@ -242,6 +242,20 @@ class LiveGrahaRepository(private val context: Context, private val api: Supabas
         rpc("admin_b811_classify",json("p_rows" to payload,"p_dummy" to dummy,"p_reason" to reason.trim()))
         reloadAfterMutation()
     }
+    suspend fun previewBookingReset(range:ReportRange,scope:BookingResetScope):DomainResult<BookingResetPreview> = action {
+        val raw=rpc("admin_b812_preview_booking_reset",json("p_from" to day(range.from),"p_to" to day(range.toExclusive-1),"p_scope" to scope.name))
+        val rows=raw.getJSONArray("rows")
+        BookingResetPreview(range,scope,raw.getInt("total"),raw.getInt("eligible"),(0 until rows.length()).map { i ->
+            val row=rows.getJSONObject(i)
+            BookingResetRow(row.getString("code"),row.getString("date_wib"),row.getString("status"),row.getInt("order_count"),row.getLong("paid_amount"),row.getInt("receipt_count"))
+        },rows.toString())
+    }
+    suspend fun executeBookingReset(preview:BookingResetPreview,reason:String):DomainResult<Int> = action {
+        require(preview.rows.size in 1..100 && reason.trim().length in 1..500) { "Pratinjau harus berisi 1–100 booking dan alasan wajib." }
+        val result=rpc("admin_b812_execute_booking_reset",json("p_from" to day(preview.range.from),"p_to" to day(preview.range.toExclusive-1),"p_scope" to preview.scope.name,"p_rows" to JSONArray(preview.serverRows),"p_reason" to reason.trim()))
+        reloadAfterMutation()
+        result.getInt("deleted")
+    }
     private fun version(id: String?): String? = id?.let { snapshot.value.versions[it] ?: error("Data tidak ditemukan. Muat ulang.") }
     private fun booking(id: String) = snapshot.value.bookings.firstOrNull{it.id==id} ?: error("Booking tidak ditemukan.")
     private fun order(id: String) = snapshot.value.orders.firstOrNull{it.id==id} ?: error("Pesanan tidak ditemukan.")

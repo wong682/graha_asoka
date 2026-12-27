@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -33,7 +34,7 @@ data class NotificationDiagnostics(
 /**
  * Dual-channel notification manager matching v3.2:
  * - CHANNEL_ORDER_DING_V2: bundled res/raw/order_ding.wav exclusively for new product orders.
- * - CHANNEL_BOOKING: standard notification without special ding.
+ * - CHANNEL_BOOKING: audible standard notification, separate from order ding.
  * Includes in-memory eventKey deduplication and real MediaPlayer playback feedback
  * (never fakes audio success when muted, DND, or failed).
  */
@@ -41,7 +42,7 @@ class NotificationHelper(private val context: Context) {
     companion object {
         // Bumped to v2 so Android 8+ registers the bundled custom ding sound.
         const val CHANNEL_ORDER_DING = "graha_order_new_ding_v2"
-        const val CHANNEL_BOOKING = "graha_booking_standard"
+        const val CHANNEL_BOOKING = "graha_booking_audible_v3"
     }
 
     private val deliveredEventKeys = LinkedHashSet<String>()
@@ -72,10 +73,11 @@ class NotificationHelper(private val context: Context) {
             val bookingChannel = NotificationChannel(
                 CHANNEL_BOOKING,
                 context.getString(R.string.notif_channel_booking_name),
-                NotificationManager.IMPORTANCE_DEFAULT
+                NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = context.getString(R.string.notif_channel_booking_desc)
-                setSound(null, null)
+                setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), audioAttrs)
+                enableVibration(true)
             }
 
             nm.createNotificationChannel(orderChannel)
@@ -126,21 +128,23 @@ class NotificationHelper(private val context: Context) {
         totalText: String,
         soundEnabled: Boolean = true
     ): AudioPlaybackResult {
+        if (!hasNotificationPermission() || !NotificationManagerCompat.from(context).areNotificationsEnabled())
+            return AudioPlaybackResult.MutedOrDnd("Izin notifikasi belum aktif.")
+        ensureChannels()
+        val channel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.getSystemService(NotificationManager::class.java)?.getNotificationChannel(CHANNEL_ORDER_DING) else null
+        if (channel?.importance == NotificationManager.IMPORTANCE_NONE) return AudioPlaybackResult.MutedOrDnd("Channel order dinonaktifkan.")
         if (!recordDedupKey(eventKey)) return AudioPlaybackResult.MutedOrDnd("Notifikasi duplikat diabaikan.")
-        val audioResult = if (soundEnabled) {
+        val audioResult = if (soundEnabled && (channel == null || channel.sound != null) && (channel == null || channel.importance >= NotificationManager.IMPORTANCE_DEFAULT)) {
             playBundledDing(forTest = false)
         } else {
             AudioPlaybackResult.MutedOrDnd("Suara notifikasi sedang dinonaktifkan di pengaturan aplikasi.")
         }
-        if (!hasNotificationPermission()) return audioResult
-
-        ensureChannels()
         val builder = NotificationCompat.Builder(context, CHANNEL_ORDER_DING)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Order Baru • Lapangan $courtCode")
             .setContentText("$orderRef • Total $totalText (Bayar di tempat)")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setSound(if (soundEnabled) bundledDingUri() else null)
+            .setSilent(true) // The bundled sound is played once by MediaPlayer, not again by the channel.
             .setAutoCancel(true)
 
         runCatching {
@@ -149,22 +153,27 @@ class NotificationHelper(private val context: Context) {
         return audioResult
     }
 
-    fun showBookingNotification(eventKey: String, title: String, body: String) {
-        if (!recordDedupKey(eventKey)) return
-        if (!hasNotificationPermission()) return
-
+    /** Returns whether Android accepted the notification, not whether a speaker was audible. */
+    fun showBookingNotification(eventKey: String, title: String, body: String, audible: Boolean = false): Boolean {
+        if (!hasNotificationPermission() || !NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        if (!recordDedupKey(eventKey)) return false
         ensureChannels()
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            manager?.getNotificationChannel(CHANNEL_BOOKING)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val builder = NotificationCompat.Builder(context, CHANNEL_BOOKING)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
             .setContentText(body)
-            .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
-
-        runCatching {
+            .setOnlyAlertOnce(true)
+        if (audible) builder.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
+        else builder.setSilent(true)
+        return runCatching {
             NotificationManagerCompat.from(context).notify(eventKey.hashCode(), builder.build())
-        }
+            true
+        }.getOrDefault(false)
     }
 
     /**

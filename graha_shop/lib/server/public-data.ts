@@ -44,5 +44,28 @@ export async function getPublicProducts(): Promise<Product[]> {
   const p = await db.from('products').select('id,name,description,price,category,is_available,sort_order,created_at,updated_at').eq('is_deleted',false).order('sort_order').order('name');
   if(p.error || !p.data) throw new Error('Products unavailable');
   const categories: Record<string,Product['category']> = {FOOD:'Makanan',DRINK:'Minuman',EQUIPMENT:'Perlengkapan'};
-  return p.data.map(x=>({ ...x, category:categories[x.category], image_url:'', deleted_at:null }));
+  if (!p.data.length) return [];
+
+  // The Android repository stores product photos in product_images.storage_path,
+  // in the private product-images bucket. Only sign photos for listed products.
+  const rows = await db.from('product_images')
+    .select('id,product_id,storage_path,is_primary,sort_order')
+    .in('product_id', p.data.map(x => x.id))
+    .order('is_primary', { ascending: false })
+    .order('sort_order')
+    .order('id');
+  if (rows.error || !rows.data) throw new Error('Product images unavailable');
+  const paths = new Map<string, string>();
+  for (const row of rows.data) {
+    if (!paths.has(row.product_id) && typeof row.storage_path === 'string' && row.storage_path.trim()) {
+      paths.set(row.product_id, row.storage_path);
+    }
+  }
+  const images = new Map<string, string>();
+  await Promise.all([...paths].map(async ([id, path]) => {
+    const signed = await db.storage.from('product-images').createSignedUrl(path, 600);
+    if (!signed.error && signed.data?.signedUrl) images.set(id, signed.data.signedUrl);
+    else console.warn('Product image signing failed');
+  }));
+  return p.data.map(x => ({ ...x, category: categories[x.category], image_url: images.get(x.id) ?? '', deleted_at: null }));
 }

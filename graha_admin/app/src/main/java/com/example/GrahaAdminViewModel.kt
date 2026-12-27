@@ -43,6 +43,13 @@ import com.example.core.domain.ReportPeriod
 import com.example.core.notifications.AudioPlaybackResult
 import com.example.core.notifications.NotificationDiagnostics
 import com.example.core.notifications.NotificationHelper
+import com.example.core.notifications.NotificationCursor
+import com.example.core.domain.BookingSource
+import com.example.core.domain.BookingStatus
+import com.example.core.data.BookingResetPreview
+import com.example.core.data.BookingResetScope
+import com.example.core.data.ReportRange
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -190,6 +197,35 @@ class GrahaAdminViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = GrahaUiState()
     )
+
+    private val bookingCursor = NotificationCursor()
+    private val orderCursor = NotificationCursor()
+    init {
+        // Observe every successful snapshot, including one loaded after a mutation or PDF export.
+        viewModelScope.launch {
+            combine(sessionManager.sessionFlow, repository.reportData) { prefs, data -> prefs to data }
+                .collect { (prefs, data) ->
+                    if (!prefs.isSignedIn) {
+                        bookingCursor.reset(); orderCursor.reset()
+                    } else if (data != null) {
+                        val freshBookings = bookingCursor.newIds(data.bookings.map { it.id })
+                        val freshOrders = orderCursor.newIds(data.orders.map { it.id })
+                        if (prefs.bookingNotifEnabled) data.bookings.filter {
+                            it.id in freshBookings && it.status in setOf(BookingStatus.PENDING_APPROVAL, BookingStatus.APPROVED)
+                        }.forEach { notifyNewBooking(it) }
+                        data.orders.filter { it.id in freshOrders && it.status == OrderStatus.WAITING }.forEach { order ->
+                            notificationHelper.showOrderDingNotification("ord-new-${order.id}", order.publicRef, order.courtCode,
+                                com.example.core.designsystem.Formatters.idr(order.total), prefs.orderDingEnabled)
+                        }
+                    }
+                }
+        }
+    }
+
+    private fun notifyNewBooking(booking: BookingEntity) {
+        val title = if (booking.source == BookingSource.WALK_IN) "Walk-in Berhasil" else "Booking Online Baru"
+        notificationHelper.showBookingNotification("bkg-new-${booking.id}", "$title • Lapangan ${booking.courtCode}", booking.publicRef, audible = true)
+    }
 
     private data class Quint<A, B, C, D, E>(
         val first: A,
@@ -345,23 +381,7 @@ class GrahaAdminViewModel(
     // Foreground refresh. Not an FCM replacement; never creates simulated orders.
     suspend fun refreshLive() { refreshAndNotify() }
 
-    private suspend fun refreshAndNotify(): DomainResult<Unit> {
-        val previousOrders = repository.currentOrders().map { it.id }.toSet()
-        val previousBookings = repository.currentBookings().map { it.id }.toSet()
-        val res = repository.refresh()
-        if (res is DomainResult.Success && uiState.value.session.isSignedIn) {
-            val prefs = uiState.value.session
-            repository.currentOrders().filter { it.id !in previousOrders && it.status == OrderStatus.WAITING }.forEach { order ->
-                notificationHelper.showOrderDingNotification("ord-new-${order.id}", order.publicRef, order.courtCode,
-                    com.example.core.designsystem.Formatters.idr(order.total), prefs.orderDingEnabled)
-            }
-            if (prefs.bookingNotifEnabled) repository.currentBookings().filter {
-                it.id !in previousBookings && it.status == com.example.core.domain.BookingStatus.PENDING_APPROVAL
-            }.forEach { booking -> notificationHelper.showBookingNotification("bkg-new-${booking.id}",
-                "Booking Baru • ${booking.courtCode}", booking.publicRef) }
-        }
-        return res
-    }
+    private suspend fun refreshAndNotify(): DomainResult<Unit> = repository.refresh()
 
     // Booking Actions
     fun createWalkIn(
@@ -378,7 +398,10 @@ class GrahaAdminViewModel(
             val startMillis = BusinessRules.wibMillisAt(targetDay, startHour)
             val res = repository.createWalkInBooking(name, phone, courtCode, startMillis, durationHours)
             when (res) {
-                is DomainResult.Success -> emitMessage("Walk-in ${res.data.publicRef} berhasil dibuat.")
+                is DomainResult.Success -> {
+                    if (uiState.value.session.bookingNotifEnabled) notifyNewBooking(res.data)
+                    emitMessage("Walk-in ${res.data.publicRef} berhasil dibuat.")
+                }
                 is DomainResult.Error -> emitMessage(res.message)
             }
             onResult(res)
@@ -810,6 +833,18 @@ class GrahaAdminViewModel(
                 is DomainResult.Error -> onResult(result)
             }
         }
+    }
+    fun previewBookingReset(range:ReportRange, scope:BookingResetScope, onResult:(DomainResult<BookingResetPreview>)->Unit) {
+        viewModelScope.launch { onResult(repository.previewBookingReset(range,scope)) }
+    }
+    fun executeBookingReset(preview:BookingResetPreview, reason:String, onResult:(DomainResult<Int>)->Unit) {
+        viewModelScope.launch { onResult(repository.executeBookingReset(preview,reason)) }
+    }
+    fun testBookingNotification() {
+        refreshDiagnostics()
+        if (!uiState.value.session.bookingNotifEnabled) { emitMessage("Aktifkan notifikasi booking dahulu."); return }
+        val posted=notificationHelper.showBookingNotification("booking-test-${System.nanoTime()}","Tes notifikasi booking","Tes suara — tidak membuat transaksi.",audible=true)
+        emitMessage(if(posted) "Notifikasi tes dikirim. Periksa suara dan pengaturan Android." else "Notifikasi belum dikirim. Periksa izin dan channel Aktivitas Booking.")
     }
     fun reportSaveReceipt(id:String?,source:ReceiptSourceType,title:String,desc:String,amount:Long,onResult:(DomainResult<Unit>)->Unit) =
         reportAction(onResult) { repository.saveManualReceipt(id,source,title,desc,amount) }
