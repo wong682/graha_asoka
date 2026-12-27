@@ -1,0 +1,1 @@
+Patch parsial: login asli, Surface tema terang, detail error Auth/Database, nominal pembayaran booking dari payments. Semua RPC B8 tetap. Tidak mengaktifkan Room. Tidak mengembalikan seluruh dashboard/navigasi. Belum diuji build atau perangkat. Salin ke root repo, commit, push, build branch integration-v3.2.3. Tidak perlu SQL.

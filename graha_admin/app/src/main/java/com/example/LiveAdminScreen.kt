@@ -1,6 +1,11 @@
 package com.example
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import com.example.feature.auth.AdminSignInScreen
+import com.example.core.domain.DomainResult
+import com.example.core.designsystem.GrahaCard
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -21,8 +26,8 @@ import org.json.JSONArray
 
 private class LiveApi {
     private val http = OkHttpClient()
-    private val base = BuildConfig.SUPABASE_URL.trimEnd('/')
-    private val key = BuildConfig.SUPABASE_ANON_KEY
+    private val base = BuildConfig.SUPABASE_URL.trim().trimEnd('/')
+    private val key = BuildConfig.SUPABASE_ANON_KEY.trim()
     private var token: String? = null
     suspend fun request(path: String, body: JSONObject? = null): String = withContext(Dispatchers.IO) {
         require(base.startsWith("https://") && key.isNotBlank()) { "Konfigurasi Supabase belum tersedia" }
@@ -32,8 +37,8 @@ private class LiveApi {
         http.newCall(b.build()).execute().use { r ->
             val text = r.body?.string().orEmpty()
             if (!r.isSuccessful) {
-                val code = runCatching { JSONObject(text).optString("message") }.getOrDefault("")
-                throw IllegalStateException("Server ${r.code}: " + code.take(150))
+                val code = runCatching { JSONObject(text).let { it.optString("message").ifBlank { it.optString("msg").ifBlank { it.optString("error_description").ifBlank { it.optString("error_code") } } } } }.getOrDefault("")
+                throw IllegalStateException("${if (path.startsWith("/auth/")) "Autentikasi" else "Database"} HTTP ${r.code}: " + code.ifBlank { "Respons tanpa detail; periksa konfigurasi dan akun." }.take(150))
             }
             text
         }
@@ -58,8 +63,10 @@ private class LiveApi {
 fun LiveAdminScreen() {
     val api = remember { LiveApi() }
     val scope = rememberCoroutineScope()
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("live_admin_email", android.content.Context.MODE_PRIVATE) }
+    var rememberedEmail by remember { mutableStateOf(prefs.getString("email", "").orEmpty()) }
+    var recoveryNotice by remember { mutableStateOf(false) }
     var signedIn by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
@@ -86,16 +93,45 @@ fun LiveAdminScreen() {
         }
     }
     fun confirm(name: String, args: JSONObject) { reason = ""; pending = name to args }
-    Column(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp)) {
-        Text("Graha Admin • Live", style = MaterialTheme.typography.headlineSmall)
-        Text("Konsol operasional sementara — Supabase")
-        if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (!signedIn) {
-            OutlinedTextField(email, { email = it }, label = { Text("Email admin") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(password, { password = it }, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
-            Button(enabled = !busy, onClick = { run { api.login(email, password); password = ""; signedIn = true; refresh() } }) { Text("Masuk") }
-        } else {
+    if (!signedIn) {
+        AdminSignInScreen(
+            rememberedEmail = rememberedEmail,
+            emailPlaceholder = "Email admin",
+            isMockAuthMode = false,
+            isProviderAvailable = true,
+            providerLabel = "Supabase Auth",
+            providerDescription = "Login admin Graha Asoka",
+            onSignIn = { email, password, rememberEmail, callback ->
+                scope.launch {
+                    busy = true
+                    try {
+                        api.login(email, password)
+                        rememberedEmail = if (rememberEmail) email.trim() else ""
+                        prefs.edit().putString("email", rememberedEmail).apply()
+                        callback(DomainResult.Success(Unit))
+                        signedIn = true
+                        message = ""
+                        refresh()
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) {
+                        val detail = e.message ?: "Operasi gagal"
+                        if (signedIn) message = detail else callback(DomainResult.Error("LOGIN_FAILED", detail))
+                    } finally { busy = false }
+                }
+            },
+            onForgotPassword = { recoveryNotice = true },
+            onForgetRememberedEmail = { rememberedEmail = ""; prefs.edit().remove("email").apply() }
+        )
+        if (recoveryNotice) AlertDialog(onDismissRequest = { recoveryNotice = false },
+            title = { Text("Pemulihan sandi") },
+            text = { Text("Pemulihan sandi dalam aplikasi belum tersedia. Gunakan pengelolaan akun Supabase.") },
+            confirmButton = { TextButton(onClick = { recoveryNotice = false }) { Text("Tutup") } })
+    } else {
+        Column(Modifier.fillMaxSize().systemBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Graha Admin", style = MaterialTheme.typography.headlineSmall)
+            Text("Operasional lapangan", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = !busy, onClick = { run { refresh() } }) { Text("Muat ulang") }
                 OutlinedButton(enabled = !busy, onClick = { api.logout(); signedIn = false; bookings = emptyList(); orders = emptyList(); payments = emptyList(); orderItems = emptyList() }) { Text("Keluar") }
@@ -108,10 +144,11 @@ fun LiveAdminScreen() {
                 items(if (tab == 0) bookings else orders, key = { it.getString("id") }) { b ->
                     val id = b.getString("id")
                     val status = b.optString("status")
-                    val amount = b.optLong("total_amount")
+                    val payment = payments.firstOrNull { it.optString(if (tab == 0) "booking_id" else "order_id") == id }
+                    val amount = if (tab == 0) payment?.optLong("amount") ?: b.optLong("total_amount") else b.optLong("total_amount")
                     val isBooking = tab == 0
                     val paid = payments.any { it.optString(if (isBooking) "booking_id" else "order_id") == id && it.optString("status") == "PAID" }
-                    Card(Modifier.fillMaxWidth()) {
+                    GrahaCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp)) {
                             Text(b.optString(if (isBooking) "booking_code" else "order_code"), style = MaterialTheme.typography.titleMedium)
                             if (isBooking) {
