@@ -167,6 +167,7 @@ fun OrdersScreen(
                 val items = state.orderItems.filter { it.orderId == order.id }
                 OrderCard(
                     order = order,
+                    isDummy = state.reportData?.let { it.isDummy(it.bookingRoot(order.bookingId)) } == true,
                     items = items,
                     onProcess = { onTransition(order.id, OrderStatus.PROCESSING, null) },
                     onComplete = { onTransition(order.id, OrderStatus.COMPLETED, null) },
@@ -202,6 +203,7 @@ fun OrdersScreen(
 @Composable
 private fun OrderCard(
     order: OrderEntity,
+    isDummy: Boolean,
     items: List<OrderItemEntity>,
     onProcess: () -> Unit,
     onComplete: () -> Unit,
@@ -248,6 +250,7 @@ private fun OrderCard(
                 Text(Formatters.wibTime(order.createdAtMillis), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
+            if(isDummy) StatusPill("Dummy",StatusAmberBg,StatusAmberText)
             Text("${order.customerName} • Booking ${order.bookingRef}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

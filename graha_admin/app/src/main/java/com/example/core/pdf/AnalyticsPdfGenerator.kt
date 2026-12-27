@@ -33,7 +33,7 @@ object AnalyticsPdfGenerator {
 
     fun generate(context: Context, summary: AnalyticsSummary, isPreviewMode: Boolean): File {
         val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
-        val fileName = "laporan_graha_asoka_${Formatters.wibIsoDate(summary.fromMillis)}_${Formatters.wibIsoDate(summary.toMillis)}.pdf"
+        val fileName = "laporan_operasional_${Formatters.wibIsoDate(summary.fromMillis)}_${Formatters.wibIsoDate(summary.toMillis-1)}_${System.currentTimeMillis()}.pdf"
         val outFile = File(reportsDir, fileName)
 
         val document = PdfDocument()
@@ -80,7 +80,7 @@ object AnalyticsPdfGenerator {
         canvas.drawRect(left, y, left + 6f, y + 40f, greenPaint)
         canvas.drawText("GOR Badminton Graha Asoka Sokosari", left + 16f, y + 16f, titlePaint)
         canvas.drawText(
-            "Laporan Analitik Operasional • Periode: ${summary.periodLabel} (WIB)",
+            "Laporan Operasional (WIB) • ${Formatters.wibIsoDate(summary.fromMillis)} — ${Formatters.wibIsoDate(summary.toMillis-1)}",
             left + 16f,
             y + 33f,
             mutedPaint

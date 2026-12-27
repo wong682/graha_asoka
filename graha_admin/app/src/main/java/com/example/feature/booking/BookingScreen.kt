@@ -293,6 +293,7 @@ fun BookingScreen(
                     items(filteredBookings, key = { it.id }) { b ->
                         BookingItemCard(
                             b = b,
+                            isDummy = state.reportData?.let { it.isDummy(it.bookingRoot(b.id)) } == true,
                             graceMinutes = state.businessSettings.graceMinutes,
                             onApprove = { onApprove(b.id) },
                             onReject = { rejectTarget = b },
@@ -333,6 +334,7 @@ fun BookingScreen(
                     items(shown, key = { "hist-${it.id}" }) { b ->
                         BookingItemCard(
                             b = b,
+                            isDummy = state.reportData?.let { it.isDummy(it.bookingRoot(b.id)) } == true,
                             graceMinutes = state.businessSettings.graceMinutes,
                             onApprove = { onApprove(b.id) },
                             onReject = { rejectTarget = b },
@@ -417,6 +419,7 @@ fun BookingScreen(
 @Composable
 private fun BookingItemCard(
     b: BookingEntity,
+    isDummy: Boolean,
     graceMinutes: Int,
     onApprove: () -> Unit,
     onReject: () -> Unit,
@@ -468,7 +471,10 @@ private fun BookingItemCard(
                 Text(Formatters.idr(b.rentAmount), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
             Text(b.publicRef, modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-            StatusPill(b.source.label, StatusSlateBg, StatusSlateText)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                StatusPill(b.source.label, StatusSlateBg, StatusSlateText)
+                if(isDummy) StatusPill("Dummy",StatusAmberBg,StatusAmberText)
+            }
 
             Text(b.customerName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
             Text(

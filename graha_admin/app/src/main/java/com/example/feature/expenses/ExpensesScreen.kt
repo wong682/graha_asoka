@@ -179,9 +179,10 @@ fun ExpensesScreen(
 }
 
 @Composable
-private fun ExpenseFormDialog(
+internal fun ExpenseFormDialog(
     initial: ExpenseEntity?,
     onDismiss: () -> Unit,
+    busy:Boolean = false,
     onSave: (String, ExpenseCategory, Long, String, String?) -> Unit
 ) {
     var name by remember { mutableStateOf(initial?.name ?: "") }
@@ -195,7 +196,7 @@ private fun ExpenseFormDialog(
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if(!busy) onDismiss() },
         title = { Text(if (initial == null) "Tambah Pengeluaran" else "Edit Pengeluaran") },
         text = {
             Column(
@@ -230,9 +231,9 @@ private fun ExpenseFormDialog(
         confirmButton = {
             Button(
                 onClick = { onSave(name, category, amountText.toLongOrNull() ?: 0L, desc, proofRef) },
-                enabled = name.isNotBlank() && (amountText.toLongOrNull() ?: 0L) > 0L
+                enabled = !busy && name.isNotBlank() && (amountText.toLongOrNull() ?: 0L) > 0L
             ) { Text("Simpan") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
+        dismissButton = { TextButton(onClick = onDismiss,enabled=!busy) { Text("Batal") } }
     )
 }

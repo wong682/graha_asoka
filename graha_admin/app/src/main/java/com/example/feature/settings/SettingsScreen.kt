@@ -61,6 +61,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -117,8 +119,15 @@ fun SettingsScreen(
     onIssueRecoveryToken: (String, (DomainResult<String>) -> Unit) -> Unit,
     onClearRecoveryToken: () -> Unit,
     onResetDemoData: () -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onTestModeChange: (Boolean) -> Unit,
+    onIssueWebTestCode: ((DomainResult<String>) -> Unit) -> Unit
 ) {
+    val clipboard=LocalClipboardManager.current
+    var webCode by remember { mutableStateOf<String?>(null) }
+    var webCodeBusy by remember { mutableStateOf(false) }
+    var webCodeMessage by remember { mutableStateOf("") }
+    LaunchedEffect(state.testMode) { if(!state.testMode) { webCode=null;webCodeMessage="" } }
     val bs = state.businessSettings
     val profile = state.adminProfile
     val diag = state.notificationDiagnostics
@@ -176,6 +185,35 @@ fun SettingsScreen(
             }
         }
 
+        item {
+            GrahaCard(modifier=Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Mode Pengujian",fontWeight=FontWeight.SemiBold)
+                            Text(if(state.testMode) "AKTIF — data baru admin ditandai dummy" else "Nonaktif — data operasional",style=MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked=state.testMode,onCheckedChange=onTestModeChange)
+                    }
+                    Text("Berlaku pada perangkat ini untuk walk-in, nota manual, pengeluaran dan maintenance baru. Booking web baru memakai kode uji; booking lama ditandai melalui Kelola Data. Pesanan dan pembayaran mengikuti booking asal. Mode ini tidak membebaskan slot dan mati saat keluar atau aplikasi dimulai ulang.",style=MaterialTheme.typography.bodySmall)
+                    if(state.testMode) {
+                        OutlinedButton(onClick={webCodeBusy=true;webCode=null;webCodeMessage="";onIssueWebTestCode { result ->
+                            webCodeBusy=false
+                            when(result) {
+                                is DomainResult.Success -> {webCode=result.data;webCodeMessage="Kode siap (sekali pakai, 15 menit)."}
+                                is DomainResult.Error -> webCodeMessage=result.message
+                            }
+                        }},enabled=!webCodeBusy) {Text(if(webCodeBusy) "Membuat kode…" else "Buat kode uji Graha Shop")}
+                        webCode?.let { code ->
+                            Text(code,style=MaterialTheme.typography.bodySmall)
+                            OutlinedButton(onClick={clipboard.setText(AnnotatedString(code));webCodeMessage="Kode disalin."}){Text("Salin kode uji")}
+                            Text("Buka halaman /booking?test=1 di Graha Shop, lalu tempel kode ke formulir. Kode sebelumnya tidak berlaku jika dibuat kode baru.",style=MaterialTheme.typography.bodySmall)
+                        }
+                        if(webCodeMessage.isNotBlank()) Text(webCodeMessage,style=MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
         // A. Profil
         item {
             SettingsSectionLabel("A. PROFIL")

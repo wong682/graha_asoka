@@ -65,6 +65,9 @@ export function BookingView({ initialSettings, initialTodayWib }: BookingViewPro
   const [loadingQuote, setLoadingQuote] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
 
+  const [webTest, setWebTest] = useState(false);
+  const [testCode, setTestCode] = useState('');
+  useEffect(() => { setWebTest(new URLSearchParams(window.location.search).get('test') === '1'); }, []);
   const [customerName, setCustomerName] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
   const [whatsapp, setWhatsapp] = useState('');
@@ -251,6 +254,11 @@ export function BookingView({ initialSettings, initialTodayWib }: BookingViewPro
     e.preventDefault();
     if (!quote || submitLockRef.current || submitting) return;
 
+    const isTestRequest = webTest || new URLSearchParams(window.location.search).get('test') === '1';
+    if (isTestRequest && !/^[a-f0-9]{32}$/.test(testCode.trim())) {
+      setSubmitError('Masukkan kode uji sekali pakai dari Graha Admin. Booking uji tidak akan dibuat tanpa kode yang valid.');
+      return;
+    }
     // Validate name first
     const cleanName = customerName.trim();
     if (cleanName.length < 2) {
@@ -288,6 +296,7 @@ export function BookingView({ initialSettings, initialTodayWib }: BookingViewPro
           duration_hours: quote.duration_hours,
           customer_name: cleanName,
           whatsapp: waValidation.e164,
+          ...(isTestRequest ? { test_code: testCode.trim() } : {}),
         }),
       });
       const json = await res.json();
@@ -305,6 +314,7 @@ export function BookingView({ initialSettings, initialTodayWib }: BookingViewPro
         throw new Error(json.error || 'Gagal mengirim booking.');
       }
       setCreatedBooking(json.booking as BookingHistoryItem);
+      setTestCode('');
       setSelectedStartHour(null);
       setQuote(null);
       setWhatsapp('');
@@ -563,6 +573,13 @@ export function BookingView({ initialSettings, initialTodayWib }: BookingViewPro
               </div>
             ) : (
               <form onSubmit={handleSubmit} noValidate className="mt-4 space-y-5">
+                {webTest && (
+                  <div className="p-3 rounded-xl border border-amber-300 bg-amber-50 space-y-2">
+                    <label htmlFor="graha-test-code" className="block text-sm font-semibold text-amber-900">Booking pengujian — khusus admin</label>
+                    <input id="graha-test-code" type="password" autoComplete="off" spellCheck={false} value={testCode} onChange={e => setTestCode(e.target.value.trim().toLowerCase().slice(0,32))} disabled={submitting} className="w-full min-h-[44px] rounded-lg border border-amber-300 bg-white px-3 text-sm" placeholder="Kode uji dari Graha Admin" />
+                    <p className="text-xs text-amber-900">Kode berlaku 15 menit dan sekali pakai. Slot tetap dipesan; data pengujian dikecualikan dari laporan resmi.</p>
+                  </div>
+                )}
                 {/* Duration Buttons */}
                 <div>
                   <label className="block text-xs font-medium text-[#52525B] mb-2">

@@ -10,6 +10,10 @@ import com.example.core.auth.AuthSessionManager
 import com.example.core.auth.EmailUpdateResult
 import com.example.core.auth.OtpVerificationResult
 import com.example.core.auth.PasswordResetRequestResult
+import com.example.core.data.ReportDataset
+import com.example.core.data.ReportScope
+import com.example.core.data.ReportClassification
+import com.example.core.data.reportRange
 import com.example.core.data.AdminProfileEntity
 import com.example.core.data.AnalyticsCalculator
 import com.example.core.data.AuditLogEntity
@@ -75,7 +79,9 @@ data class GrahaUiState(
         notifVolume = 0,
         notifMaxVolume = 0
     ),
-    val isBusy: Boolean = false
+    val isBusy: Boolean = false,
+    val reportData: ReportDataset? = null,
+    val testMode: Boolean = false
 ) {
     val isPreviewMode: Boolean get() = session.appMode == AppMode.LOCAL_PREVIEW
 }
@@ -105,6 +111,8 @@ class GrahaAdminViewModel(
 ) : ViewModel() {
 
     val liveProblem = repository.problem
+    val testMode = repository.testMode
+    fun setTestMode(enabled:Boolean) { repository.setTestMode(enabled) }
     val isMockAuthMode: Boolean get() = authService.isMockMode
     val authProviderAvailable: Boolean get() = authService.isAvailable
     val authProviderLabel: String get() = authService.providerLabel
@@ -146,7 +154,7 @@ class GrahaAdminViewModel(
         repository.receipts
     ) { bl, p, o, oi, r -> OpsRecordsBundle(bl, p, o, oi, r) }
 
-    val uiState: StateFlow<GrahaUiState> = combine(
+    private val baseUiFlow = combine(
         sessionManager.sessionFlow,
         coreFlow,
         opsFlow,
@@ -154,7 +162,6 @@ class GrahaAdminViewModel(
             Quint(ex, au, off, tok, diag)
         }
     ) { session, core, ops, extra ->
-        val now = System.currentTimeMillis()
         GrahaUiState(
             session = session,
             adminProfile = core.profile,
@@ -170,17 +177,14 @@ class GrahaAdminViewModel(
             receipts = ops.receipts,
             expenses = extra.first,
             auditLogs = extra.second,
-            dashboard = AnalyticsCalculator.buildDashboardSnapshot(
-                bookings = core.bookings,
-                orders = ops.orders,
-                receipts = ops.receipts,
-                expenses = extra.first,
-                nowMillis = now
-            ),
+
             selectedScheduleDayOffset = extra.third,
             lastRecoveryToken = extra.fourth,
             notificationDiagnostics = extra.fifth
         )
+    }
+    val uiState: StateFlow<GrahaUiState> = combine(baseUiFlow,repository.reportData,repository.testMode) { state,data,test ->
+        state.copy(reportData=data,testMode=test,dashboard=data?.dashboard(System.currentTimeMillis()) ?: DashboardSnapshot(0,0,0,0,0,0,0,0,0,0))
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -792,33 +796,41 @@ class GrahaAdminViewModel(
         }
     }
 
-    // Analytics calculation
-    fun computeAnalytics(period: ReportPeriod, customFromMillis: Long, customToMillisInclusive: Long): AnalyticsSummary {
-        val state = uiState.value
-        val now = System.currentTimeMillis()
-        val todayStart = BusinessRules.startOfWibDay(now)
-        val (from, toExcl, label) = when (period) {
-            ReportPeriod.TODAY -> Triple(todayStart, todayStart + GrahaConstants.ONE_DAY_MS, "Hari Ini")
-            ReportPeriod.WEEK -> Triple(todayStart - 6 * GrahaConstants.ONE_DAY_MS, todayStart + GrahaConstants.ONE_DAY_MS, "7 Hari Terakhir")
-            ReportPeriod.MONTH -> Triple(todayStart - 29 * GrahaConstants.ONE_DAY_MS, todayStart + GrahaConstants.ONE_DAY_MS, "30 Hari Terakhir")
-            ReportPeriod.CUSTOM -> Triple(
-                BusinessRules.startOfWibDay(customFromMillis),
-                BusinessRules.wibEndDateToExclusiveUtc(customToMillisInclusive),
-                "Periode Kustom"
-            )
+    // Classification and official export both use the server snapshot, not screen-local edited totals.
+    fun issueWebTestCode(onResult:(DomainResult<String>)->Unit) {
+        viewModelScope.launch { onResult(repository.issueWebTestCode()) }
+    }
+    fun classifyReportRows(rows:List<ReportClassification>,dummy:Boolean,reason:String,onResult:(DomainResult<Unit>)->Unit) {
+        viewModelScope.launch { onResult(repository.classifyReportRows(rows,dummy,reason)) }
+    }
+    private fun <T> reportAction(onResult:(DomainResult<Unit>)->Unit, operation:suspend ()->DomainResult<T>) {
+        viewModelScope.launch {
+            when(val result=operation()) {
+                is DomainResult.Success -> onResult(DomainResult.Success(Unit))
+                is DomainResult.Error -> onResult(result)
+            }
         }
-        return AnalyticsCalculator.buildAnalyticsSummary(
-            label = label,
-            fromMillis = from,
-            toMillisExclusive = toExcl,
-            settings = state.businessSettings,
-            bookings = state.bookings,
-            orders = state.orders,
-            orderItems = state.orderItems,
-            receipts = state.receipts,
-            expenses = state.expenses,
-            blocks = state.blocks
-        )
+    }
+    fun reportSaveReceipt(id:String?,source:ReceiptSourceType,title:String,desc:String,amount:Long,onResult:(DomainResult<Unit>)->Unit) =
+        reportAction(onResult) { repository.saveManualReceipt(id,source,title,desc,amount) }
+    fun reportSaveExpense(id:String?,name:String,category:ExpenseCategory,amount:Long,desc:String,proof:String?,onResult:(DomainResult<Unit>)->Unit) =
+        reportAction(onResult) { repository.saveExpense(id,name,category,amount,desc,proof) }
+    fun reportDeleteReceipt(id:String,onResult:(DomainResult<Unit>)->Unit) = reportAction(onResult) { repository.softDeleteManualReceipt(id) }
+    fun reportDeleteExpense(id:String,onResult:(DomainResult<Unit>)->Unit) = reportAction(onResult) { repository.softDeleteExpense(id) }
+    fun reportCorrectReceipt(id:String,amount:Long,reason:String,onResult:(DomainResult<Unit>)->Unit) = reportAction(onResult) { repository.correctAutoReceipt(id,amount,reason) }
+    fun prepareOfficialReport(period:ReportPeriod,from:Long,to:Long,onResult:(DomainResult<AnalyticsSummary>)->Unit) {
+        viewModelScope.launch {
+            when(val refreshed=repository.refresh()) {
+                is DomainResult.Error -> onResult(refreshed)
+                is DomainResult.Success -> {
+                    val result:DomainResult<AnalyticsSummary> = try {
+                        val data=repository.currentReportData() ?: error("Data laporan belum tersedia.")
+                        DomainResult.Success(data.summary(reportRange(period,from,to),ReportScope.OPERATIONAL))
+                    } catch(e:Exception) { DomainResult.Error("REPORT_FAILED",e.message ?: "Gagal menyiapkan laporan.") }
+                    onResult(result)
+                }
+            }
+        }
     }
 
     override fun onCleared() {

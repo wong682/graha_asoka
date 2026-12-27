@@ -214,9 +214,10 @@ fun ReceiptsScreen(
 }
 
 @Composable
-private fun ManualReceiptDialog(
+internal fun ManualReceiptDialog(
     initial: ReceiptEntity?,
     onDismiss: () -> Unit,
+    busy:Boolean = false,
     onSave: (ReceiptSourceType, String, String, Long) -> Unit
 ) {
     var source by remember { mutableStateOf(initial?.sourceType ?: ReceiptSourceType.DIRECT_SALE) }
@@ -225,7 +226,7 @@ private fun ManualReceiptDialog(
     var amountText by remember { mutableStateOf(initial?.amount?.toString() ?: "") }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if(!busy) onDismiss() },
         title = { Text(if (initial == null) "Catat Nota Manual" else "Edit Nota Manual") },
         text = {
             Column(
@@ -252,24 +253,25 @@ private fun ManualReceiptDialog(
         confirmButton = {
             Button(
                 onClick = { onSave(source, title, desc, amountText.toLongOrNull() ?: 0L) },
-                enabled = title.isNotBlank() && (amountText.toLongOrNull() ?: 0L) > 0L
+                enabled = !busy && title.isNotBlank() && (amountText.toLongOrNull() ?: 0L) > 0L
             ) { Text("Simpan Nota") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
+        dismissButton = { TextButton(onClick = onDismiss,enabled=!busy) { Text("Batal") } }
     )
 }
 
 @Composable
-private fun CorrectionReceiptDialog(
+internal fun CorrectionReceiptDialog(
     receipt: ReceiptEntity,
     onDismiss: () -> Unit,
+    busy:Boolean = false,
     onSubmit: (correctedAmount: Long, reason: String) -> Unit
 ) {
     var amountText by remember { mutableStateOf(receipt.amount.toString()) }
     var reason by remember { mutableStateOf("") }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if(!busy) onDismiss() },
         title = { Text("Koreksi Audit ${receipt.number}") },
         text = {
             Column(
@@ -296,9 +298,9 @@ private fun CorrectionReceiptDialog(
         confirmButton = {
             Button(
                 onClick = { onSubmit(amountText.toLongOrNull() ?: receipt.amount, reason) },
-                enabled = reason.isNotBlank()
+                enabled = !busy && reason.isNotBlank() && amountText.toLongOrNull()!=null
             ) { Text("Catat Koreksi") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
+        dismissButton = { TextButton(onClick = onDismiss,enabled=!busy) { Text("Batal") } }
     )
 }

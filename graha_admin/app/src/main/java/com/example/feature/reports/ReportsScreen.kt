@@ -46,7 +46,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TextButton
+import com.example.GrahaAdminViewModel
 import com.example.GrahaUiState
+import com.example.core.data.ReportScope
+import com.example.core.data.reportRange
+import com.example.core.domain.BusinessRules
+import com.example.core.domain.DomainResult
+import com.example.core.designsystem.GrahaChoiceChip
 import com.example.core.designsystem.Formatters
 import com.example.core.designsystem.GrahaBorder
 import com.example.core.designsystem.GrahaCard
@@ -60,20 +71,59 @@ import com.example.core.domain.GrahaConstants
 import com.example.core.domain.ReportPeriod
 import com.example.core.pdf.AnalyticsPdfGenerator
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReportsScreen(
     state: GrahaUiState,
     onBack: () -> Unit,
-    onComputeAnalytics: (ReportPeriod, Long, Long) -> AnalyticsSummary,
+    viewModel: GrahaAdminViewModel,
+    onOpenBooking: () -> Unit,
+    onOpenOrders: () -> Unit,
+    onOpenReceipts: () -> Unit,
+    onOpenExpenses: () -> Unit,
     onMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
     var period by remember { mutableStateOf(ReportPeriod.WEEK) }
-    val customFrom by remember { mutableLongStateOf(System.currentTimeMillis() - 7 * GrahaConstants.ONE_DAY_MS) }
-    val customTo by remember { mutableLongStateOf(System.currentTimeMillis()) }
-
-    val summary = remember(period, customFrom, customTo, state.bookings, state.orders, state.orderItems, state.receipts, state.expenses, state.businessSettings, state.blocks) {
-        onComputeAnalytics(period, customFrom, customTo)
+    var customFrom by remember { mutableLongStateOf(BusinessRules.startOfWibDay(System.currentTimeMillis()) - 6 * GrahaConstants.ONE_DAY_MS) }
+    var customTo by remember { mutableLongStateOf(BusinessRules.startOfWibDay(System.currentTimeMillis())) }
+    var scope by remember { mutableStateOf(ReportScope.OPERATIONAL) }
+    var manage by remember { mutableStateOf(false) }
+    var picker by remember { mutableStateOf(0) }
+    var exporting by remember { mutableStateOf(false) }
+    val data=state.reportData
+    if(data==null) { Column(Modifier.padding(16.dp)) { Text("Data laporan belum dimuat."); TextButton(onClick=onBack){Text("Kembali")} }; return }
+    val range = remember(period,customFrom,customTo,data) { reportRange(period,customFrom,customTo) }
+    if(manage) {
+        AnalyticsDataScreen(state,viewModel,range,{manage=false},onOpenBooking,onOpenOrders,onOpenReceipts,onOpenExpenses,onMessage)
+        return
+    }
+    val summary = remember(range,scope,data) { data.summary(range,scope) }
+    fun export(print:Boolean) {
+        if(exporting || scope!=ReportScope.OPERATIONAL) return
+        exporting=true
+        viewModel.prepareOfficialReport(period,customFrom,customTo) { result ->
+            exporting=false
+            when(result) {
+                is DomainResult.Error -> onMessage(result.message)
+                is DomainResult.Success -> runCatching {
+                    val file=AnalyticsPdfGenerator.generate(context,result.data,false)
+                    if(print) AnalyticsPdfGenerator.printPdf(context,file) else AnalyticsPdfGenerator.sharePdf(context,file)
+                }.onFailure { onMessage("Gagal membuat PDF: ${it.message}") }.let { Unit }
+            }
+        }
+    }
+    if(picker!=0) {
+        val pickerState=rememberDatePickerState(initialSelectedDateMillis=BusinessRules.wibDayStartToDatePickerUtc(if(picker==1) customFrom else customTo))
+        DatePickerDialog(onDismissRequest={picker=0},confirmButton={TextButton(onClick={
+            val picked=pickerState.selectedDateMillis?.let(BusinessRules::datePickerUtcToWibDayStart)
+            if(picked!=null) {
+                val f=if(picker==1) picked else customFrom
+                val t=if(picker==2) picked else customTo
+                if(t<f || t-f>=366*GrahaConstants.ONE_DAY_MS) onMessage("Rentang tanggal harus berurutan dan maksimal 366 hari.")
+                else {customFrom=f;customTo=t;picker=0}
+            }
+        },enabled=pickerState.selectedDateMillis!=null){Text("Pilih")}},dismissButton={TextButton(onClick={picker=0}){Text("Batal")}}) { DatePicker(state=pickerState) }
     }
 
     LazyColumn(
@@ -97,10 +147,11 @@ fun ReportsScreen(
 
         item {
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(ReportPeriod.TODAY, ReportPeriod.WEEK, ReportPeriod.MONTH).forEach { p ->
-                    FilterChip(
+                ReportPeriod.entries.forEach { p ->
+                    GrahaChoiceChip(
                         selected = period == p,
                         onClick = { period = p },
+                        enabled = !exporting,
                         label = { Text(p.label) },
                         modifier = Modifier.height(48.dp)
                     )
@@ -108,35 +159,32 @@ fun ReportsScreen(
             }
         }
 
-        // PDF Export buttons
+        if(period==ReportPeriod.CUSTOM) item {
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick={picker=1},enabled=!exporting,modifier=Modifier.weight(1f)) { Text("Dari ${Formatters.wibIsoDate(customFrom)}") }
+                OutlinedButton(onClick={picker=2},enabled=!exporting,modifier=Modifier.weight(1f)) { Text("Sampai ${Formatters.wibIsoDate(customTo)}") }
+            }
+        }
+        item {
+            Text("Jenis data",style=MaterialTheme.typography.labelLarge)
+            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                ReportScope.entries.forEach { f -> GrahaChoiceChip(selected=scope==f,onClick={scope=f},label={Text(f.label)},enabled=!exporting) }
+            }
+            OutlinedButton(onClick={manage=true},modifier=Modifier.fillMaxWidth(),enabled=!exporting) { Text("Kelola Data Analitik") }
+            Text("${Formatters.wibIsoDate(range.from)} — ${Formatters.wibIsoDate(range.toExclusive-1)} • ${scope.label}",style=MaterialTheme.typography.bodySmall)
+            if(scope!=ReportScope.OPERATIONAL) InfoNoteBanner("Pratinjau data pengujian. Pilih Operasional untuk mengekspor PDF resmi.")
+            else InfoNoteBanner("Data dummy tidak termasuk dalam analitik dan PDF resmi. Data akan dimuat ulang sebelum ekspor.")
+        }
+        // PDF Export buttons — only official data, refreshed from Supabase on request.
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = {
-                        runCatching {
-                            val file = AnalyticsPdfGenerator.generate(context, summary, state.isPreviewMode)
-                            AnalyticsPdfGenerator.sharePdf(context, file)
-                        }.onFailure { onMessage("Gagal membuat PDF: ${it.message}") }
-                    },
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("export_pdf_share_button"),
-                    colors = ButtonDefaults.buttonColors(containerColor = GrahaGreen)
-                ) {
-                    Icon(Icons.Outlined.Share, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Bagikan PDF A4")
+                Button(onClick={export(false)},enabled=!exporting && scope==ReportScope.OPERATIONAL,
+                    modifier=Modifier.weight(1f).height(48.dp).testTag("export_pdf_share_button"),colors=ButtonDefaults.buttonColors(containerColor=GrahaGreen)) {
+                    Icon(Icons.Outlined.Share,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text(if(exporting) "Memuat…" else "Bagikan PDF A4")
                 }
-                OutlinedButton(
-                    onClick = {
-                        runCatching {
-                            val file = AnalyticsPdfGenerator.generate(context, summary, state.isPreviewMode)
-                            AnalyticsPdfGenerator.printPdf(context, file)
-                        }.onFailure { onMessage("Gagal mencetak PDF: ${it.message}") }
-                    },
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("export_pdf_print_button")
-                ) {
-                    Icon(Icons.Outlined.Print, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Cetak A4")
+                OutlinedButton(onClick={export(true)},enabled=!exporting && scope==ReportScope.OPERATIONAL,
+                    modifier=Modifier.weight(1f).height(48.dp).testTag("export_pdf_print_button")) {
+                    Icon(Icons.Outlined.Print,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text("Cetak A4")
                 }
             }
         }

@@ -1,5 +1,7 @@
 package com.example
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -22,6 +24,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.RestaurantMenu
+import androidx.compose.material3.Surface
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Badge
@@ -222,6 +225,14 @@ fun GrahaAdminRoot(viewModel: GrahaAdminViewModel) {
                 containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 contentWindowInsets = scaffoldInsets,
+                topBar = {
+                    if(state.testMode) Surface(color=MaterialTheme.colorScheme.tertiaryContainer) {
+                        Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal=12.dp,vertical=4.dp)) {
+                            Text("MODE PENGUJIAN • data admin baru dummy",modifier=Modifier.weight(1f),style=MaterialTheme.typography.labelMedium)
+                            TextButton(onClick={viewModel.setTestMode(false)}) { Text("Matikan") }
+                        }
+                    }
+                },
                 bottomBar = {
                     if (!useRail && showMainChrome) {
                         NavigationBar(
@@ -346,7 +357,11 @@ fun GrahaAdminRoot(viewModel: GrahaAdminViewModel) {
                         ReportsScreen(
                             state = state,
                             onBack = { navController.popBackStack() },
-                            onComputeAnalytics = viewModel::computeAnalytics,
+                            viewModel = viewModel,
+                            onOpenBooking = { navigateTab(GrahaRoute.Booking) },
+                            onOpenOrders = { navigateTab(GrahaRoute.Orders) },
+                            onOpenReceipts = { navigateTab(GrahaRoute.Receipts) },
+                            onOpenExpenses = { navController.navigate(GrahaRoute.Expenses.route) },
                             onMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
                         )
                     }
@@ -376,7 +391,9 @@ fun GrahaAdminRoot(viewModel: GrahaAdminViewModel) {
                             onIssueRecoveryToken = viewModel::issueRecoveryToken,
                             onClearRecoveryToken = viewModel::clearRecoveryToken,
                             onResetDemoData = viewModel::resetDemoData,
-                            onSignOut = viewModel::signOut
+                            onSignOut = viewModel::signOut,
+                            onTestModeChange = viewModel::setTestMode,
+                            onIssueWebTestCode = viewModel::issueWebTestCode
                         )
                     }
                 }

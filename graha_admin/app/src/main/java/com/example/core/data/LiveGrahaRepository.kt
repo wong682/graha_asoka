@@ -17,6 +17,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.json.JSONArray
 import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -50,7 +51,8 @@ private data class LiveSnapshot(
     val orders: List<OrderEntity> = emptyList(), val items: List<OrderItemEntity> = emptyList(),
     val receipts: List<ReceiptEntity> = emptyList(), val expenses: List<ExpenseEntity> = emptyList(),
     val events: List<EventEntity> = emptyList(), val services: List<RacketServiceEntity> = emptyList(),
-    val audits: List<AuditLogEntity> = emptyList(), val versions: Map<String,String> = emptyMap()
+    val audits: List<AuditLogEntity> = emptyList(), val versions: Map<String,String> = emptyMap(),
+    val dummyRoots: Set<ReportKey> = emptySet(), val ready: Boolean = false
 )
 
 /** The original Compose screens consume these flows. No Room writes, seed data or local fallback. */
@@ -60,6 +62,12 @@ class LiveGrahaRepository(private val context: Context, private val api: Supabas
     private val snapshot = MutableStateFlow(LiveSnapshot())
     private val _problem = MutableStateFlow<String?>("Data belum dimuat dari Supabase.")
     val problem: StateFlow<String?> = _problem
+    private val _testMode = MutableStateFlow(false)
+    val testMode: StateFlow<Boolean> = _testMode
+    fun setTestMode(enabled:Boolean) { _testMode.value=enabled }
+    private fun LiveSnapshot.reportDataset() = if (ready) ReportDataset(settings,bookings,orders,items,receipts,expenses,blocks,dummyRoots) else null
+    val reportData = snapshot.map { it.reportDataset() }
+    fun currentReportData():ReportDataset? = snapshot.value.reportDataset()
     val businessSettings = snapshot.map { it.settings }
     val adminProfile = snapshot.map { it.profile }
     val websiteSettings = snapshot.map { it.website }
@@ -129,7 +137,7 @@ class LiveGrahaRepository(private val context: Context, private val api: Supabas
         return path
     }
     private suspend fun load() {
-        val j = rpc("admin_v323_snapshot")
+        val j = rpc("admin_b811_snapshot")
         val s = j.getJSONObject("settings")
         val profile = j.getJSONObject("profile")
         val now = System.currentTimeMillis()
@@ -179,8 +187,11 @@ class LiveGrahaRepository(private val context: Context, private val api: Supabas
             expenses=expenseRows.map { e -> ExpenseEntity(id=e.getString("id"),name=e.getString("name"),category=ExpenseCategory.entries.firstOrNull { it.name==e.getString("category") || it.label==e.getString("category") } ?: ExpenseCategory.OTHER,amount=e.getLong("amount"),expenseDateMillis=dateMillis(e.getString("expense_date")),description=e.getString("description"),proofImageRef=image("expense-proofs",e.str("proof_storage_path")),createdAtMillis=e.ms("created_at")) },
             events=eventRows.map { e -> val end=dateMillis(e.getString("end_date"))+GrahaConstants.ONE_DAY_MS; EventEntity(id=e.getString("id"),title=e.getString("title"),description=e.getString("description"),imageRef=image(e.str("bucket") ?: "event-images",e.str("image_path")),startAtMillis=dateMillis(e.getString("start_date")),endAtMillis=end,isPublished=e.getBoolean("is_published") && !e.getBoolean("is_deleted") && end>now,sortOrder=e.getInt("sort_order"),archivedAtMillis=if(end<=now) end else null,createdAtMillis=e.ms("created_at"),updatedAtMillis=e.ms("updated_at")) },
             services=serviceRows.map { e -> RacketServiceEntity(id=e.getString("id"),title=e.getString("title"),description=e.getString("description"),imageRef=image(e.str("bucket") ?: "racket-service-images",e.str("image_path")),priceText=e.str("price_text"),isPublished=e.getBoolean("is_published"),sortOrder=e.getInt("sort_order"),createdAtMillis=e.ms("created_at"),updatedAtMillis=e.ms("updated_at")) },
+            dummyRoots=j.rows("report_classifications").filter { it.getBoolean("is_dummy") }.map { ReportKey(ReportRootType.valueOf(it.getString("type")),it.getString("id")) }.toSet(), ready=true,
             audits=j.rows("audit").map { a -> AuditLogEntity(a.getString("id"),a.getString("actor_type"),a.getString("action"),a.str("entity_id").orEmpty(),a.str("reason") ?: a.getString("action"),a.ms("created_at")) },versions=versions
         )
+        // Validate source relationships before accepting a financial snapshot.
+        loaded.reportDataset()?.filtered(ReportScope.OPERATIONAL)
         snapshot.value=loaded
         _problem.value=null
     }
@@ -191,7 +202,7 @@ class LiveGrahaRepository(private val context: Context, private val api: Supabas
         catch(e: CancellationException){ throw e }
         catch(e: Exception){ val msg=e.message ?: "Gagal memuat data Supabase."; _problem.value=msg; DomainResult.Error("LOAD_FAILED",msg) }
     }
-    suspend fun clear() = mutex.withLock { snapshot.value=LiveSnapshot(); imageCache.clear(); _problem.value="Data belum dimuat dari Supabase." }
+    suspend fun clear() = mutex.withLock { _testMode.value=false; snapshot.value=LiveSnapshot(); imageCache.clear(); _problem.value="Data belum dimuat dari Supabase." }
     private fun <T> unavailable(message: String): DomainResult<T> = DomainResult.Error("NOT_AVAILABLE",message)
     private suspend fun <T> action(block: suspend () -> T): DomainResult<T> {
         if (!actionGate.tryLock()) return DomainResult.Error("BUSY","Operasi lain sedang berlangsung.")
@@ -215,10 +226,21 @@ class LiveGrahaRepository(private val context: Context, private val api: Supabas
             error(_problem.value!!)
         }
     }
-    private suspend fun mutate(name: String, data: JSONObject): JSONObject {
-        val result = rpc("admin_v323_mutate",json("p_action" to name,"p_data" to data))
+    private suspend fun mutate(name: String, data: JSONObject, dummy: Boolean = _testMode.value): JSONObject {
+        val result = rpc("admin_b811_mutate",json("p_action" to name,"p_data" to data,"p_dummy" to dummy))
         reloadAfterMutation()
         return result
+    }
+    suspend fun issueWebTestCode():DomainResult<String> = action {
+        require(_testMode.value) { "Aktifkan Mode Pengujian dahulu." }
+        rpc("admin_b811_issue_web_code").getString("code")
+    }
+    suspend fun classifyReportRows(rows: List<ReportClassification>,dummy:Boolean,reason:String):DomainResult<Unit> = action {
+        require(rows.size in 1..100 && rows.map{it.key}.distinct().size==rows.size && reason.trim().length in 1..500) { "Pilih 1–100 transaksi dan isi alasan." }
+        val payload=JSONArray()
+        rows.forEach { row -> payload.put(json("type" to row.key.type.name,"id" to row.key.id,"expected_dummy" to row.expectedDummy)) }
+        rpc("admin_b811_classify",json("p_rows" to payload,"p_dummy" to dummy,"p_reason" to reason.trim()))
+        reloadAfterMutation()
     }
     private fun version(id: String?): String? = id?.let { snapshot.value.versions[it] ?: error("Data tidak ditemukan. Muat ulang.") }
     private fun booking(id: String) = snapshot.value.bookings.firstOrNull{it.id==id} ?: error("Booking tidak ditemukan.")
@@ -230,7 +252,7 @@ class LiveGrahaRepository(private val context: Context, private val api: Supabas
         val now = System.currentTimeMillis()
         require(BusinessRules.isWalkInStartAllowed(startAtMillis, now)) { "Walk-in hanya boleh memilih jam berjalan atau berikutnya dalam rentang booking (WIB)." }
         val total=BusinessRules.calculateRentAmount(durationHours,snapshot.value.settings.hourlyRate)
-        val res=rpc("create_graha_booking",json("p_name" to customerName.trim(),"p_whatsapp" to normalizedPhone(rawPhone),"p_court_id" to courtCode,"p_start_at" to iso(startAtMillis),"p_end_at" to iso(startAtMillis+durationHours*GrahaConstants.ONE_HOUR_MS),"p_expected_total" to total,"p_source" to "WALK_IN"))
+        val res=rpc("admin_b811_walk_in",json("p_name" to customerName.trim(),"p_whatsapp" to normalizedPhone(rawPhone),"p_court_id" to courtCode,"p_start_at" to iso(startAtMillis),"p_end_at" to iso(startAtMillis+durationHours*GrahaConstants.ONE_HOUR_MS),"p_expected_total" to total,"p_dummy" to _testMode.value))
         val id=res.getJSONObject("booking").getString("id"); reloadAfterMutation(); booking(id)
     }
     suspend fun approveBooking(id:String):DomainResult<BookingEntity> = action { rpc("admin_decide_booking",json("p_booking_id" to id,"p_approve" to true)); reloadAfterMutation(); booking(id) }
@@ -271,8 +293,8 @@ class LiveGrahaRepository(private val context: Context, private val api: Supabas
     suspend fun softDeleteManualReceipt(id:String):DomainResult<Unit> = action { mutate("RECEIPT_DELETE",json("id" to id,"expected_updated_at" to version(id))); Unit }
     suspend fun correctAutoReceipt(receiptId:String,correctedAmount:Long,reason:String):DomainResult<ReceiptEntity> = action { val key=mutate("RECEIPT_CORRECT",json("id" to receiptId,"expected_updated_at" to version(receiptId),"amount" to correctedAmount,"reason" to reason)).getString("id"); snapshot.value.receipts.first{it.id==key} }
     suspend fun saveExpense(id:String?,name:String,category:ExpenseCategory,amount:Long,description:String,proofImageRef:String?):DomainResult<ExpenseEntity> = action {
-        val old=snapshot.value.expenses.firstOrNull{it.id==id}; val path=upload("expense-proofs",proofImageRef,old?.proofImageRef)
-        val key=mutate("EXPENSE_SAVE",json("id" to id,"expected_updated_at" to version(id),"name" to name,"category" to category.name,"amount" to amount,"description" to description,"image_path" to path)).getString("id"); snapshot.value.expenses.first{it.id==key}
+        val dummy=_testMode.value; val old=snapshot.value.expenses.firstOrNull{it.id==id}; val path=upload("expense-proofs",proofImageRef,old?.proofImageRef)
+        val key=mutate("EXPENSE_SAVE",json("id" to id,"expected_updated_at" to version(id),"name" to name,"category" to category.name,"amount" to amount,"description" to description,"image_path" to path),dummy=dummy).getString("id"); snapshot.value.expenses.first{it.id==key}
     }
     suspend fun softDeleteExpense(id:String):DomainResult<Unit> = action { mutate("EXPENSE_DELETE",json("id" to id,"expected_updated_at" to version(id))); Unit }
     suspend fun updateBusinessSettings(openingHour:Int,closingHour:Int,hourlyRate:Long):DomainResult<BusinessSettingsEntity> = action { mutate("BUSINESS_SETTINGS",json("version" to snapshot.value.settings.version,"open_hour" to openingHour,"close_hour" to closingHour,"hourly_rate" to hourlyRate)); snapshot.value.settings }

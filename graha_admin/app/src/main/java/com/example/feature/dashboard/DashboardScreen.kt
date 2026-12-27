@@ -132,6 +132,7 @@ fun DashboardScreen(
 
         item {
             PreviewModeBanner(visible = state.isPreviewMode)
+            if(state.reportData?.dummyRoots?.isNotEmpty() == true) Text("Keuangan dan unpaid hanya operasional. Antrean serta okupansi aktual tetap menampilkan data uji yang aktif.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         // Compact Arena Hero Card
